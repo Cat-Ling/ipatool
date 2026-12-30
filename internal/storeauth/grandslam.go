@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"howett.net/plist"
@@ -82,7 +83,15 @@ func signInGrandSlam(ctx context.Context, client *http.Client, endpoint string, 
 }
 
 func grandSlamRequest(ctx context.Context, client *http.Client, endpoint string, headers http.Header, fields map[string]any) (map[string]any, error) {
-	cpd := map[string]any{"bootstrap": true, "icscrec": true, "loc": "en_US", "pbe": false, "prkgen": true, "svct": "iCloud"}
+	cpd := map[string]any{
+		"bootstrap": true,
+		"icscrec":   true,
+		"loc":       "en_US",
+		"pbe":       false,
+		"prkgen":    true,
+		"svct":      "iCloud",
+		"capp":      accountClientAppName,
+	}
 	for _, key := range []string{"X-Apple-I-MD", "X-Apple-I-MD-M", "X-Apple-I-MD-LU", "X-Apple-I-MD-RINFO", "X-Mme-Device-Id", "X-MMe-Client-Info", "X-Apple-I-Client-Time", "X-Apple-I-TimeZone", "X-Apple-Locale"} {
 		value := headers.Get(key)
 		if !headerValue(value, 32768) {
@@ -91,6 +100,19 @@ func grandSlamRequest(ctx context.Context, client *http.Client, endpoint string,
 
 		cpd[key] = value
 	}
+
+	serialNumber := headers.Get("X-Apple-I-SRL-NO")
+	if !headerValue(serialNumber, 256) || serialNumber == "0" {
+		serialNumber = accountSerialNumber
+	}
+
+	appName := headers.Get("X-Apple-Client-App-Name")
+	if !headerValue(appName, 256) {
+		appName = accountClientAppName
+	}
+
+	cpd["X-Apple-I-SRL-NO"] = serialNumber
+	cpd["X-Apple-Client-App-Name"] = appName
 
 	fields["cpd"] = cpd
 
@@ -110,6 +132,21 @@ func grandSlamRequest(ctx context.Context, client *http.Client, endpoint string,
 	request.Header = headers.Clone()
 	request.Header.Set("Content-Type", "text/x-xml-plist")
 	request.Header.Set("Accept", "*/*")
+	if request.Header.Get("User-Agent") == "" {
+		request.Header.Set("User-Agent", accountUserAgent)
+	}
+	if request.Header.Get("X-Apple-Client-App-Name") == "" {
+		request.Header.Set("X-Apple-Client-App-Name", accountClientAppName)
+	}
+	if request.Header.Get("X-Apple-I-Client-Bundle-Id") == "" {
+		request.Header.Set("X-Apple-I-Client-Bundle-Id", accountClientBundleID)
+	}
+	if request.Header.Get("X-Apple-App-Info") == "" {
+		request.Header.Set("X-Apple-App-Info", accountAppInfo)
+	}
+	if curSerial := request.Header.Get("X-Apple-I-SRL-NO"); curSerial == "" || curSerial == "0" {
+		request.Header.Set("X-Apple-I-SRL-NO", accountSerialNumber)
+	}
 
 	// Do not let callers accidentally forward credentials to a redirect target.
 	isolated := *client
@@ -151,6 +188,10 @@ func grandSlamRequest(ctx context.Context, client *http.Client, endpoint string,
 	}
 
 	if code != 0 {
+		if em, _ := status["em"].(string); strings.TrimSpace(em) != "" {
+			return nil, fmt.Errorf("GrandSlam authentication failed (code %d): %s", code, strings.TrimSpace(em))
+		}
+
 		return nil, fmt.Errorf("GrandSlam authentication failed (code %d)", code)
 	}
 

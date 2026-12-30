@@ -434,6 +434,7 @@ func TestTestFlightSessionInfoAndDSIDMismatch(t *testing.T) {
 
 	kc.EXPECT().Remove(testFlightSessionKeychainKey).Return(keyring.ErrKeyNotFound)
 	kc.EXPECT().Remove(accountAnisetteKeychainKey).Return(nil)
+	kc.EXPECT().Remove("anisette-account-v1").Return(keyring.ErrKeyNotFound)
 
 	if err := store.TestFlightRevoke(); err != nil {
 		t.Fatalf("TestFlightRevoke() failed: %v", err)

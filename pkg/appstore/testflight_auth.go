@@ -79,8 +79,9 @@ func (t *appstore) TestFlightRevoke() error {
 
 	sessionErr := t.removeOptionalKeychainKey(testFlightSessionKeychainKey, "TestFlight session")
 	accountErr := t.removeOptionalKeychainKey(accountAnisetteKeychainKey, "account authentication state")
+	legacyAccountErr := t.removeOptionalKeychainKey("anisette-account-v1", "legacy account authentication state")
 
-	return errors.Join(sessionErr, accountErr)
+	return errors.Join(sessionErr, accountErr, legacyAccountErr)
 }
 
 func (t *appstore) TestFlightLogin(input TestFlightLoginInput) (TestFlightLoginOutput, error) {

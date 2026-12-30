@@ -90,21 +90,30 @@ func TestGrandSlamRequest(t *testing.T) {
 	}
 
 	for _, test := range []struct {
-		name, body string
-		status     int
-		wantError  bool
+		name, body, wantErrSubstr string
+		status                    int
+		wantError                 bool
 	}{
-		{"success", `<plist><dict><key>Response</key><dict><key>Status</key><dict><key>ec</key><integer>0</integer></dict><key>c</key><string>challenge</string></dict></dict></plist>`, http.StatusOK, false},
-		{"invalid credentials", `<plist><dict><key>Response</key><dict><key>Status</key><dict><key>ec</key><integer>-22406</integer></dict></dict></dict></plist>`, http.StatusOK, true},
-		{"missing status", `<plist><dict><key>Response</key><dict><key>c</key><string>challenge</string></dict></dict></plist>`, http.StatusOK, true},
-		{"malformed", "not a plist", http.StatusOK, true},
-		{"oversized", strings.Repeat("x", anisetteLimit+1), http.StatusOK, true},
-		{"HTTP failure", "server-secret", http.StatusForbidden, true},
+		{"success", `<plist><dict><key>Response</key><dict><key>Status</key><dict><key>ec</key><integer>0</integer></dict><key>c</key><string>challenge</string></dict></dict></plist>`, "", http.StatusOK, false},
+		{"invalid credentials", `<plist><dict><key>Response</key><dict><key>Status</key><dict><key>ec</key><integer>-22406</integer></dict></dict></dict></plist>`, "code -22406", http.StatusOK, true},
+		{"error message included", `<plist><dict><key>Response</key><dict><key>Status</key><dict><key>ec</key><integer>-20970</integer><key>em</key><string>Your account information was entered incorrectly.</string></dict></dict></dict></plist>`, "Your account information was entered incorrectly.", http.StatusOK, true},
+		{"missing status", `<plist><dict><key>Response</key><dict><key>c</key><string>challenge</string></dict></dict></plist>`, "", http.StatusOK, true},
+		{"malformed", "not a plist", "", http.StatusOK, true},
+		{"oversized", strings.Repeat("x", anisetteLimit+1), "", http.StatusOK, true},
+		{"HTTP failure", "server-secret", "", http.StatusForbidden, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.Method != http.MethodPost || r.Header.Get("X-Apple-I-MD") != "machine-value" {
 					t.Error("missing authentication request")
+				}
+
+				if r.Header.Get("User-Agent") != accountUserAgent ||
+					r.Header.Get("X-Apple-Client-App-Name") != accountClientAppName ||
+					r.Header.Get("X-Apple-I-Client-Bundle-Id") != accountClientBundleID ||
+					r.Header.Get("X-Apple-App-Info") != accountAppInfo ||
+					r.Header.Get("X-Apple-I-SRL-NO") != accountSerialNumber {
+					t.Errorf("missing GrandSlam identity headers: %+v", r.Header)
 				}
 
 				var request struct{ Request map[string]any }
@@ -118,8 +127,13 @@ func TestGrandSlamRequest(t *testing.T) {
 					t.Error(err)
 				}
 
-				if request.Request["o"] != "init" || request.Request["cpd"] == nil {
+				cpd, _ := request.Request["cpd"].(map[string]any)
+				if request.Request["o"] != "init" || cpd == nil {
 					t.Error("missing GrandSlam payload")
+				} else if cpd["capp"] != accountClientAppName ||
+					cpd["X-Apple-I-SRL-NO"] != accountSerialNumber ||
+					cpd["X-Apple-Client-App-Name"] != accountClientAppName {
+					t.Errorf("missing GrandSlam cpd identity fields: %+v", cpd)
 				}
 
 				w.WriteHeader(test.status)
@@ -130,6 +144,10 @@ func TestGrandSlamRequest(t *testing.T) {
 			result, err := grandSlamRequest(context.Background(), server.Client(), server.URL, headers, map[string]any{"o": "init"})
 			if (err != nil) != test.wantError {
 				t.Fatalf("got error %v", err)
+			}
+
+			if test.wantErrSubstr != "" && (err == nil || !strings.Contains(err.Error(), test.wantErrSubstr)) {
+				t.Fatalf("expected error containing %q, got %v", test.wantErrSubstr, err)
 			}
 
 			if err == nil && result["c"] != "challenge" {

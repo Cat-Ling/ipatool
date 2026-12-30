@@ -169,7 +169,7 @@ var _ = Describe("TestFlight command", func() {
 		Expect(store.revokeCalls).To(Equal(1))
 	})
 
-	It("auto-authenticates once and retries apps when session expired", func() {
+	It("auto-authenticates once without triggering 2FA push and retries apps when session expired", func() {
 		store.appsErrs = []error{appstore.ErrTestFlightSessionExpired, nil}
 		store.appsOut = appstore.TestFlightListAppsOutput{
 			Apps: []appstore.TestFlightApp{{ID: 100, Name: "Beta", DeveloperName: "Dev"}},
@@ -177,6 +177,7 @@ var _ = Describe("TestFlight command", func() {
 
 		Expect(run(false, "apps")).To(Succeed())
 		Expect(store.loginCalls).To(Equal(1))
+		Expect(store.loginInput.TriggerAuthCode).To(BeFalse())
 		Expect(store.appsCalls).To(Equal(2))
 	})
 

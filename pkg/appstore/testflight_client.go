@@ -26,7 +26,7 @@ const (
 	testFlightDeviceModel         = "iPhone19,4"
 	testFlightUA                  = "Oasis/4.4.1 iOS/27.2.1 model/" + testFlightDeviceModel
 	testFlightSessionKeychainKey  = "testflight-session-v1"
-	accountAnisetteKeychainKey    = "anisette-account-v1"
+	accountAnisetteKeychainKey    = "anisette-account-v2"
 	testFlightRequestDigestSuffix = "LWzxL71nAUJTbK9X54DDQU5KC6oTcBFuibEJXIZglPRkhCSmh68PREebiNDZXctOKXpIcOfbnndI2FjMveKfRYOLPfYFRTgua1vg"
 )
 

@@ -22,12 +22,40 @@ import (
 )
 
 const (
-	anisetteLimit      = 1 << 20
-	machineDSID        = ^uint64(1)
-	machineStartURL    = "https://gsa.apple.com/grandslam/MidService/startMachineProvisioning"
-	machineFinishURL   = "https://gsa.apple.com/grandslam/MidService/finishMachineProvisioning"
-	anisetteClientInfo = "<MacBookPro13,3> <Mac OS X;10.12.6;16G29> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
-	anisetteUserAgent  = "akd/1.0 CFNetwork/811.5.4 Darwin/16.7.0"
+	anisetteLimit         = 1 << 20
+	machineDSID           = ^uint64(1)
+	machineStartURL       = "https://gsa.apple.com/grandslam/MidService/startMachineProvisioning"
+	machineFinishURL      = "https://gsa.apple.com/grandslam/MidService/finishMachineProvisioning"
+	anisetteClientInfo    = "<MacBookPro13,3> <Mac OS X;10.12.6;16G29> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
+	anisetteUserAgent     = "akd/1.0 CFNetwork/811.5.4 Darwin/16.7.0"
+	accountClientInfo     = "<MacBookPro17,1> <Mac OS X;27.2.1;26B131> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
+	accountUserAgent      = "akd/1.0 CFNetwork/3896.200.61 Darwin/27.2.0"
+	accountSerialNumber   = "C02000000000"
+	accountClientAppName  = "Xcode"
+	accountClientBundleID = "com.apple.dt.Xcode"
+	accountAppInfo        = "com.apple.gs.xcode.auth"
+)
+
+type machineProfile struct {
+	clientInfo    string
+	userAgent     string
+	serialNumber  string
+	clientAppName string
+}
+
+var (
+	legacyMachineProfile = machineProfile{
+		clientInfo:   anisetteClientInfo,
+		userAgent:    anisetteUserAgent,
+		serialNumber: "0",
+	}
+
+	grandSlamMachineProfile = machineProfile{
+		clientInfo:    accountClientInfo,
+		userAgent:     accountUserAgent,
+		serialNumber:  accountSerialNumber,
+		clientAppName: accountClientAppName,
+	}
 )
 
 var (
@@ -50,16 +78,16 @@ type machineProvisioningEnvelope struct {
 // AnisetteHeaders provisions a local software identity when necessary and
 // returns a fresh machine-validation proof.
 func AnisetteHeaders(ctx context.Context, client *http.Client, encoded []byte) (http.Header, []byte, error) {
-	return machineHeaders(ctx, client, encoded, false)
+	return machineHeaders(ctx, client, encoded, false, legacyMachineProfile)
 }
 
 // AccountHeaders preserves the GrandSlam machine identity between sign-ins.
 // Keep this state separate from Store AMD provisioning, which replaces its DB.
 func AccountHeaders(ctx context.Context, client *http.Client, encoded []byte) (http.Header, []byte, error) {
-	return machineHeaders(ctx, client, encoded, true)
+	return machineHeaders(ctx, client, encoded, true, grandSlamMachineProfile)
 }
 
-func machineHeaders(ctx context.Context, client *http.Client, encoded []byte, reuse bool) (http.Header, []byte, error) {
+func machineHeaders(ctx context.Context, client *http.Client, encoded []byte, reuse bool, profile machineProfile) (http.Header, []byte, error) {
 	if ctx == nil {
 		return nil, nil, errors.New("anisette context is nil")
 	}
@@ -106,7 +134,7 @@ func machineHeaders(ctx context.Context, client *http.Client, encoded []byte, re
 			return nil, nil, errors.New("encode anisette state")
 		}
 
-		return anisetteHeaders(state, otp, mid), updated, nil
+		return anisetteHeaders(state, otp, mid, profile), updated, nil
 	}
 
 	// Overlap the initial startMachineProvisioning round-trip with loading
@@ -120,7 +148,7 @@ func machineHeaders(ctx context.Context, client *http.Client, encoded []byte, re
 	startCh := make(chan startResult, 1)
 
 	go func() {
-		start, startErr := sendMachineProvisioning(startCtx, client, machineStartURL, state.Identifier, map[string]any{})
+		start, startErr := sendMachineProvisioning(startCtx, client, machineStartURL, state.Identifier, map[string]any{}, profile)
 		startCh <- startResult{response: start, err: startErr}
 	}()
 
@@ -151,7 +179,7 @@ func machineHeaders(ctx context.Context, client *http.Client, encoded []byte, re
 		return nil, nil, startRes.err
 	}
 
-	if err = provisionMachineWithStart(ctx, client, state, adi, startRes.response); err != nil {
+	if err = provisionMachineWithStart(ctx, client, state, adi, startRes.response, profile); err != nil {
 		return nil, nil, err
 	}
 
@@ -170,10 +198,10 @@ func machineHeaders(ctx context.Context, client *http.Client, encoded []byte, re
 		return nil, nil, errors.New("encode anisette state")
 	}
 
-	return anisetteHeaders(state, otp, mid), updated, nil
+	return anisetteHeaders(state, otp, mid, profile), updated, nil
 }
 
-func provisionMachineWithStart(ctx context.Context, client *http.Client, state *anisetteState, adi *machine.ModernADI, start map[string]any) error {
+func provisionMachineWithStart(ctx context.Context, client *http.Client, state *anisetteState, adi *machine.ModernADI, start map[string]any, profile machineProfile) error {
 	spim, err := decodeProvisioningField(start, "spim")
 	if err != nil {
 		return err
@@ -186,7 +214,7 @@ func provisionMachineWithStart(ctx context.Context, client *http.Client, state *
 
 	finish, err := sendMachineProvisioning(ctx, client, machineFinishURL, state.Identifier, map[string]any{
 		"cpim": base64.StdEncoding.EncodeToString(cpim),
-	})
+	}, profile)
 	if err != nil {
 		return err
 	}
@@ -218,7 +246,7 @@ func provisionMachineWithStart(ctx context.Context, client *http.Client, state *
 	return nil
 }
 
-func sendMachineProvisioning(ctx context.Context, client *http.Client, endpoint string, identifier []byte, values map[string]any) (map[string]any, error) {
+func sendMachineProvisioning(ctx context.Context, client *http.Client, endpoint string, identifier []byte, values map[string]any, profile machineProfile) (map[string]any, error) {
 	body, err := plist.Marshal(map[string]any{
 		"Header":  map[string]any{},
 		"Request": values,
@@ -236,9 +264,9 @@ func sendMachineProvisioning(ctx context.Context, client *http.Client, endpoint 
 		request.Header.Set("Accept", "*/*")
 		request.Header.Set("Connection", "close")
 		request.Header.Set("Content-Type", "text/x-xml-plist")
-		request.Header.Set("User-Agent", anisetteUserAgent)
+		request.Header.Set("User-Agent", profile.userAgent)
 		request.Header.Set("X-Apple-I-MD-LU", localUserID)
-		request.Header.Set("X-MMe-Client-Info", anisetteClientInfo)
+		request.Header.Set("X-MMe-Client-Info", profile.clientInfo)
 		request.Header.Set("X-Mme-Device-Id", deviceID)
 
 		return client.Do(request)
@@ -294,20 +322,33 @@ func decodeAnisetteState(encoded []byte) (*anisetteState, error) {
 	return &state, nil
 }
 
-func anisetteHeaders(state *anisetteState, otp, mid []byte) http.Header {
+func anisetteHeaders(state *anisetteState, otp, mid []byte, profile machineProfile) http.Header {
 	localUserID, deviceID := anisetteIdentityHeaders(state.Identifier)
 	now := time.Now()
+	zone, _ := now.Zone()
+	if zone == "" || zone == "Local" {
+		zone = "UTC"
+	}
+
+	serialNumber := profile.serialNumber
+	if serialNumber == "" {
+		serialNumber = "0"
+	}
+
 	headers := make(http.Header)
 	headers.Set("X-Apple-I-Client-Time", now.UTC().Format("2006-01-02T15:04:05Z"))
 	headers.Set("X-Apple-I-MD", base64.StdEncoding.EncodeToString(otp))
 	headers.Set("X-Apple-I-MD-M", base64.StdEncoding.EncodeToString(mid))
 	headers.Set("X-Apple-I-MD-RINFO", strconv.FormatUint(state.RoutingInfo, 10))
 	headers.Set("X-Apple-I-MD-LU", localUserID)
-	headers.Set("X-Apple-I-SRL-NO", "0")
-	headers.Set("X-Apple-I-TimeZone", now.Location().String())
+	headers.Set("X-Apple-I-SRL-NO", serialNumber)
+	headers.Set("X-Apple-I-TimeZone", zone)
 	headers.Set("X-Apple-Locale", "en_US")
 	headers.Set("X-Mme-Device-Id", deviceID)
-	headers.Set("X-MMe-Client-Info", anisetteClientInfo)
+	headers.Set("X-MMe-Client-Info", profile.clientInfo)
+	if profile.clientAppName != "" {
+		headers.Set("X-Apple-Client-App-Name", profile.clientAppName)
+	}
 
 	return headers
 }

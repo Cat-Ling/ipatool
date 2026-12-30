@@ -69,7 +69,7 @@ func testflightAuthLoginCmd(opts *testFlightOptions) *cobra.Command {
 			acc := info.Account
 			interactive, _ := cmd.Context().Value(interactiveKey).(bool)
 
-			loginOut, err := loginTestFlightWithRefresh(cmd.Context(), dependencies.AppStore, &acc, opts, interactive)
+			loginOut, err := loginTestFlightWithRefresh(cmd.Context(), dependencies.AppStore, &acc, opts, interactive, !interactive && opts.authCode == "")
 			if errors.Is(err, appstore.ErrAuthCodeRequired) && !interactive {
 				dependencies.Logger.Log().Msg("2FA code is required; run the command again and supply a code using the `--auth-code` flag")
 
@@ -390,6 +390,7 @@ func loginTestFlightWithRefresh(
 	acc *appstore.Account,
 	opts *testFlightOptions,
 	interactive bool,
+	triggerAuthCode bool,
 ) (appstore.TestFlightLoginOutput, error) {
 	var verify func(string) (string, error)
 	if interactive {
@@ -403,7 +404,7 @@ func loginTestFlightWithRefresh(
 		Account:         *acc,
 		AuthCode:        opts.authCode,
 		DeviceID:        opts.udid,
-		TriggerAuthCode: !interactive && opts.authCode == "",
+		TriggerAuthCode: triggerAuthCode,
 		Verify:          verify,
 	}
 
@@ -451,7 +452,7 @@ func withTestFlightAccount[Out any](
 	}
 
 	interactive, _ := ctx.Value(interactiveKey).(bool)
-	if _, loginErr := loginTestFlightWithRefresh(ctx, store, &acc, opts, interactive); loginErr != nil {
+	if _, loginErr := loginTestFlightWithRefresh(ctx, store, &acc, opts, interactive, false); loginErr != nil {
 		if errors.Is(loginErr, appstore.ErrAuthCodeRequired) && !interactive {
 			return zero, errors.New("TestFlight authentication requires 2FA; run 'ipatool testflight auth login' or pass '--auth-code'")
 		}

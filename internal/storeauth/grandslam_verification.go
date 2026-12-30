@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 
 	"howett.net/plist"
 )
@@ -84,6 +85,10 @@ func VerifyGrandSlam(ctx context.Context, client *http.Client, headers http.Head
 	}
 
 	if status != 0 {
+		if em, _ := result["em"].(string); strings.TrimSpace(em) != "" {
+			return fmt.Errorf("GrandSlam verification failed (code %d): %s", status, strings.TrimSpace(em))
+		}
+
 		return fmt.Errorf("GrandSlam verification failed (code %d)", status)
 	}
 
@@ -97,6 +102,9 @@ func grandSlamVerificationRequest(ctx context.Context, client *http.Client, endp
 	}
 
 	request.Header = headers.Clone()
+	if request.Header.Get("User-Agent") == "" {
+		request.Header.Set("User-Agent", accountUserAgent)
+	}
 
 	isolated := *client
 	isolated.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }

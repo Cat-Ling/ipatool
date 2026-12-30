@@ -108,7 +108,7 @@ var _ = Describe("local anisette state", func() {
 		}))
 		defer server.Close()
 
-		_, err := sendMachineProvisioning(context.Background(), NewHTTPClient(nil), server.URL, make([]byte, 16), map[string]any{})
+		_, err := sendMachineProvisioning(context.Background(), NewHTTPClient(nil), server.URL, make([]byte, 16), map[string]any{}, legacyMachineProfile)
 		Expect(err).To(HaveOccurred())
 		Expect(err.Error()).NotTo(ContainSubstring("download Apple root"))
 		Expect(isUnknownAuthority(err)).To(BeTrue())
@@ -199,7 +199,7 @@ var _ = Describe("local anisette state", func() {
 
 	It("builds the complete Apple header set", func() {
 		state := &anisetteState{Identifier: []byte{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15}, RoutingInfo: 123}
-		headers := anisetteHeaders(state, []byte("otp"), []byte("mid"))
+		headers := anisetteHeaders(state, []byte("otp"), []byte("mid"), legacyMachineProfile)
 		Expect(headers.Get("X-Apple-I-MD")).To(Equal("b3Rw"))
 		Expect(headers.Get("X-Apple-I-MD-M")).To(Equal("bWlk"))
 		Expect(headers.Get("X-Apple-I-MD-RINFO")).To(Equal("123"))
