@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/byteness/keyring"
@@ -228,9 +229,28 @@ func isTestFlightAPIURL(endpoint string) bool {
 
 	parsed, err := url.ParseRequestURI(endpoint)
 	if err != nil || parsed.Scheme != "https" || parsed.User != nil || parsed.Fragment != "" ||
-		parsed.RawPath != "" || parsed.Opaque != "" || parsed.RawQuery != "" || parsed.ForceQuery ||
+		parsed.RawPath != "" || parsed.Opaque != "" || parsed.ForceQuery ||
 		(parsed.Port() != "" && parsed.Port() != "443") || strings.ToLower(parsed.Hostname()) != "testflight.apple.com" {
 		return false
+	}
+
+	if parsed.RawQuery != "" {
+		query, err := url.ParseQuery(parsed.RawQuery)
+		if err != nil || len(query) != 1 {
+			return false
+		}
+		values, ok := query["allDetailsCount"]
+		if !ok || len(values) != 1 || values[0] == "" {
+			return false
+		}
+		for i := 0; i < len(values[0]); i++ {
+			if values[0][i] < '0' || values[0][i] > '9' {
+				return false
+			}
+		}
+		if n, err := strconv.Atoi(values[0]); err != nil || n <= 0 {
+			return false
+		}
 	}
 
 	parts := strings.Split(strings.TrimPrefix(parsed.Path, "/"), "/")

@@ -44,6 +44,8 @@ func TestIsTestFlightAPIURL(t *testing.T) {
 	for _, valid := range []string{
 		"https://testflight.apple.com/v1/session/authenticate",
 		"https://testflight.apple.com/v4/accounts/abc/apps",
+		"https://testflight.apple.com/v3/accounts/abc/apps?allDetailsCount=10000",
+		"https://testflight.apple.com/v4/accounts/abc/apps?allDetailsCount=100",
 		"https://testflight.apple.com/v2/accounts/abc/apps/1/builds/2/install",
 		"https://testflight.apple.com:443/v3/accounts/abc/ru/CODE",
 	} {
@@ -57,6 +59,11 @@ func TestIsTestFlightAPIURL(t *testing.T) {
 		"https://example.com/v1/session/authenticate",
 		"https://testflight.apple.com/v0/accounts/a/apps",
 		"https://testflight.apple.com/v4/accounts/a/apps?foo=bar",
+		"https://testflight.apple.com/v3/accounts/abc/apps?",
+		"https://testflight.apple.com/v3/accounts/abc/apps?allDetailsCount=",
+		"https://testflight.apple.com/v3/accounts/abc/apps?allDetailsCount=abc",
+		"https://testflight.apple.com/v3/accounts/abc/apps?allDetailsCount=0",
+		"https://testflight.apple.com/v3/accounts/abc/apps?allDetailsCount=100&foo=bar",
 		"https://testflight.apple.com/v4/accounts/a/apps#frag",
 		"https://user@testflight.apple.com/v4/accounts/a/apps",
 		"https://testflight.apple.com:8443/v4/accounts/a/apps",

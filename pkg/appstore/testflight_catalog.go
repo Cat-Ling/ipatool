@@ -156,12 +156,22 @@ func (t *appstore) testFlightListAppsWithSession(ctx context.Context, acc Accoun
 			sortTestFlightApps(apps)
 			return apps, nil
 		}
+	} else if errors.Is(err, ErrTestFlightSessionExpired) {
+		return nil, err
 	}
 
 	v4Path := "/v4/accounts/" + url.PathEscape(session.AccountID) + "/apps?allDetailsCount=10000"
 	var rawV4 json.RawMessage
-	if err := t.testFlightSend(ctx, acc, session, gohttp.MethodGet, v4Path, nil, &rawV4); err != nil {
-		return nil, err
+	err := t.testFlightSend(ctx, acc, session, gohttp.MethodGet, v4Path, nil, &rawV4)
+	if err != nil {
+		if errors.Is(err, ErrTestFlightSessionExpired) {
+			return nil, err
+		}
+		// Fallback to plain v4 without query parameters if the server rejects allDetailsCount.
+		plainV4Path := "/v4/accounts/" + url.PathEscape(session.AccountID) + "/apps"
+		if plainErr := t.testFlightSend(ctx, acc, session, gohttp.MethodGet, plainV4Path, nil, &rawV4); plainErr != nil {
+			return nil, plainErr
+		}
 	}
 
 	apps := parseTestFlightAppsPayload(rawV4)
