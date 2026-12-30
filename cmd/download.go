@@ -2,12 +2,10 @@ package cmd
 
 import (
 	"errors"
-	"os"
 	"time"
 
 	"github.com/avast/retry-go"
 	"github.com/majd/ipatool/v2/pkg/appstore"
-	"github.com/schollz/progressbar/v3"
 	"github.com/spf13/cobra"
 )
 
@@ -21,6 +19,7 @@ func downloadCmdWithAppStore(appStore func() appstore.AppStore) *cobra.Command {
 	var (
 		acquireLicense    bool
 		disableParallel   bool
+		jsonProgress      bool
 		outputPath        string
 		appID             int64
 		bundleID          string
@@ -112,23 +111,7 @@ func downloadCmdWithAppStore(appStore func() appstore.AppStore) *cobra.Command {
 				}
 
 				interactive, _ := cmd.Context().Value(interactiveKey).(bool)
-				var progress *progressbar.ProgressBar
-				if interactive && !isJSONOutput(cmd) {
-					progress = progressbar.NewOptions64(1,
-						progressbar.OptionSetDescription("downloading"),
-						progressbar.OptionSetWriter(os.Stdout),
-						progressbar.OptionShowBytes(true),
-						progressbar.OptionSetWidth(20),
-						progressbar.OptionFullWidth(),
-						progressbar.OptionThrottle(65*time.Millisecond),
-						progressbar.OptionShowCount(),
-						progressbar.OptionClearOnFinish(),
-						progressbar.OptionSpinnerType(14),
-						progressbar.OptionSetRenderBlankState(true),
-						progressbar.OptionSetElapsedTime(false),
-						progressbar.OptionSetPredictTime(false),
-					)
-				}
+				progress, stopProgress := newDownloadProgress(interactive, isJSONOutput(cmd), jsonProgress, cmd.ErrOrStderr())
 
 				out, err := store.Download(appstore.DownloadInput{
 					Context:                 cmd.Context(),
@@ -141,6 +124,7 @@ func downloadCmdWithAppStore(appStore func() appstore.AppStore) *cobra.Command {
 					ApplySinfs:              true,
 					DisableParallelDownload: disableParallel,
 				})
+				stopProgress()
 				if err != nil {
 					return err
 				}
@@ -185,6 +169,7 @@ func downloadCmdWithAppStore(appStore func() appstore.AppStore) *cobra.Command {
 	cmd.Flags().StringVar(&platformValue, "platform", "", "Platform to download for: iphone (iOS), ipad (iPadOS), appletv (tvOS), watchos, visionos, or macos")
 	cmd.Flags().BoolVar(&acquireLicense, "purchase", false, "Obtain a license for the app if needed")
 	cmd.Flags().BoolVar(&disableParallel, "no-parallel", false, "Disable parallel range downloads for large packages")
+	cmd.Flags().BoolVar(&jsonProgress, "json-progress", false, "Emit newline-delimited JSON download progress updates to stderr")
 
 	return cmd
 }

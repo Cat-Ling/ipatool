@@ -4,14 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/majd/ipatool/v2/internal/storeauth"
 	"github.com/majd/ipatool/v2/pkg/appstore"
-	"github.com/schollz/progressbar/v3"
 	"github.com/spf13/cobra"
 )
 
@@ -292,6 +289,7 @@ func testflightDownloadCmd(opts *testFlightOptions) *cobra.Command {
 		version         string
 		outputPath      string
 		disableParallel bool
+		jsonProgress    bool
 	)
 
 	cmd := &cobra.Command{
@@ -307,23 +305,8 @@ func testflightDownloadCmd(opts *testFlightOptions) *cobra.Command {
 			interactive, _ := cmd.Context().Value(interactiveKey).(bool)
 
 			out, err := withTestFlightAccount(cmd.Context(), dependencies.AppStore, opts, func(acc appstore.Account) (appstore.TestFlightDownloadOutput, error) {
-				var progress *progressbar.ProgressBar
-				if interactive && !isJSONOutput(cmd) {
-					progress = progressbar.NewOptions64(1,
-						progressbar.OptionSetDescription("downloading"),
-						progressbar.OptionSetWriter(os.Stdout),
-						progressbar.OptionShowBytes(true),
-						progressbar.OptionSetWidth(20),
-						progressbar.OptionFullWidth(),
-						progressbar.OptionThrottle(65*time.Millisecond),
-						progressbar.OptionShowCount(),
-						progressbar.OptionClearOnFinish(),
-						progressbar.OptionSpinnerType(14),
-						progressbar.OptionSetRenderBlankState(true),
-						progressbar.OptionSetElapsedTime(false),
-						progressbar.OptionSetPredictTime(false),
-					)
-				}
+				progress, stopProgress := newDownloadProgress(interactive, isJSONOutput(cmd), jsonProgress, cmd.ErrOrStderr())
+				defer stopProgress()
 
 				return dependencies.AppStore.TestFlightDownload(appstore.TestFlightDownloadInput{
 					Context:                 cmd.Context(),
@@ -358,6 +341,7 @@ func testflightDownloadCmd(opts *testFlightOptions) *cobra.Command {
 	cmd.Flags().StringVar(&version, "version", "", "TestFlight train version to download (defaults to latest)")
 	cmd.Flags().StringVarP(&outputPath, "output", "o", "", "destination file or directory for the downloaded IPA")
 	cmd.Flags().BoolVar(&disableParallel, "no-parallel", false, "Disable parallel range downloads for large packages")
+	cmd.Flags().BoolVar(&jsonProgress, "json-progress", false, "Emit newline-delimited JSON download progress updates to stderr")
 
 	return cmd
 }
