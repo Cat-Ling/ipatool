@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/majd/ipatool/v2/pkg/util"
@@ -49,6 +50,8 @@ func (t *appstore) writeReplicatedZip(input ReplicateSinfInput, tmpPath string) 
 	if err != nil {
 		return errors.New("failed to open zip reader")
 	}
+
+	registerAppleZIPDecompressor(&zipReader.Reader)
 
 	defer func() {
 		if closeErr := zipReader.Close(); closeErr != nil {
@@ -181,6 +184,12 @@ func (t *appstore) replicateSinfFromInfo(info packageInfo, zip *zip.Writer, sinf
 }
 
 func (t *appstore) replicateZip(src *zip.ReadCloser, dst *zip.Writer, sourcePath string) error {
+	if slices.ContainsFunc(src.File, func(file *zip.File) bool {
+		return file.Method == appleLZFSEMethod
+	}) {
+		return replicateAppleZIP(src, dst)
+	}
+
 	source, err := os.Open(sourcePath)
 	if err != nil {
 		return fmt.Errorf("failed to open zip headers: %w", err)

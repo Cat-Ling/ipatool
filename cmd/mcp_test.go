@@ -58,7 +58,7 @@ var _ = Describe("MCP server", func() {
 		Expect(command.Args(command, []string{"unexpected"})).NotTo(Succeed())
 	})
 
-	It("advertises exactly six tools and their schemas without auth functions", func() {
+	It("advertises all eleven tools and their schemas without auth functions", func() {
 		result, err := session.ListTools(ctx, nil)
 		Expect(err).NotTo(HaveOccurred())
 		names := make([]string, 0, len(result.Tools))
@@ -66,9 +66,13 @@ var _ = Describe("MCP server", func() {
 			names = append(names, tool.Name)
 			Expect(tool.InputSchema).NotTo(BeNil())
 			Expect(tool.OutputSchema).NotTo(BeNil())
-			Expect(tool.Annotations.ReadOnlyHint).To(Equal(tool.Name != "download_app" && tool.Name != "purchase_app"))
+			mutating := tool.Name == "download_app" || tool.Name == "purchase_app" || tool.Name == "accept_testflight_link" || tool.Name == "download_testflight_app"
+			Expect(tool.Annotations.ReadOnlyHint).To(Equal(!mutating))
 		}
-		Expect(names).To(ConsistOf("search_apps", "download_app", "list_app_versions", "get_version_metadata", "list_purchases", "purchase_app"))
+		Expect(names).To(ConsistOf(
+			"search_apps", "download_app", "list_app_versions", "get_version_metadata", "list_purchases", "purchase_app",
+			"list_testflight_apps", "list_testflight_versions", "resolve_testflight_link", "accept_testflight_link", "download_testflight_app",
+		))
 	})
 
 	It("searches with CLI defaults and returns structured app data without credentials", func() {
@@ -613,20 +617,134 @@ var _ = Describe("MCP server", func() {
 			Expect(result.StructuredContent).To(HaveKeyWithValue("externalVersionIdentifiers", []any{}))
 		}
 	}, Entry("purchase", "purchase_app"), Entry("download", "download_app"), Entry("versions", "list_app_versions"))
+
+	Describe("TestFlight tools", func() {
+		It("lists TestFlight apps and refreshes expired sessions silently", func() {
+			calls := 0
+			loginCalls := 0
+			store.testFlightLogin = func(input appstore.TestFlightLoginInput) (appstore.TestFlightLoginOutput, error) {
+				loginCalls++
+				Expect(input.TriggerAuthCode).To(BeFalse())
+				Expect(input.Verify).To(BeNil())
+
+				return appstore.TestFlightLoginOutput{Session: appstore.TestFlightSession{AccountID: "acct-1"}}, nil
+			}
+			store.testFlightListApps = func(appstore.TestFlightListAppsInput) (appstore.TestFlightListAppsOutput, error) {
+				calls++
+				if calls == 1 {
+					return appstore.TestFlightListAppsOutput{}, appstore.ErrTestFlightSessionExpired
+				}
+
+				return appstore.TestFlightListAppsOutput{Apps: []appstore.TestFlightApp{{ID: 10, Name: "Beta", DeveloperName: "Dev"}}}, nil
+			}
+
+			result := call("list_testflight_apps", map[string]any{})
+			Expect(result.IsError).To(BeFalse())
+			Expect(loginCalls).To(Equal(1))
+			Expect(calls).To(Equal(2))
+
+			data, err := json.Marshal(result.StructuredContent)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(string(data)).To(ContainSubstring("Beta"))
+			Expect(string(data)).NotTo(ContainSubstring("private-"))
+		})
+
+		It("returns guidance when silent TestFlight refresh requires 2FA", func() {
+			store.testFlightListApps = func(appstore.TestFlightListAppsInput) (appstore.TestFlightListAppsOutput, error) {
+				return appstore.TestFlightListAppsOutput{}, appstore.ErrTestFlightSessionExpired
+			}
+			store.testFlightLogin = func(appstore.TestFlightLoginInput) (appstore.TestFlightLoginOutput, error) {
+				return appstore.TestFlightLoginOutput{}, appstore.ErrAuthCodeRequired
+			}
+
+			result := call("list_testflight_apps", map[string]any{})
+			Expect(result.IsError).To(BeTrue())
+			Expect(result.Content[0].(*mcp.TextContent).Text).To(ContainSubstring("ipatool testflight auth login"))
+		})
+
+		It("lists TestFlight versions and rejects invalid app IDs before account access", func() {
+			store.accountInfo = func() (appstore.AccountInfoOutput, error) {
+				return appstore.AccountInfoOutput{}, errors.New("unexpected account access")
+			}
+			Expect(call("list_testflight_versions", map[string]any{"app_id": 0}).IsError).To(BeTrue())
+			Expect(call("download_testflight_app", map[string]any{"app_id": -1}).IsError).To(BeTrue())
+			Expect(call("resolve_testflight_link", map[string]any{"link": "https://example.com/bad"}).IsError).To(BeTrue())
+
+			store.accountInfo = func() (appstore.AccountInfoOutput, error) {
+				return appstore.AccountInfoOutput{Account: account}, nil
+			}
+			store.testFlightListVersions = func(input appstore.TestFlightListVersionsInput) (appstore.TestFlightListVersionsOutput, error) {
+				Expect(input.AppID).To(Equal(int64(42)))
+
+				return appstore.TestFlightListVersionsOutput{Versions: []appstore.TestFlightVersion{{Name: "2.0.0"}}}, nil
+			}
+			result := call("list_testflight_versions", map[string]any{"app_id": 42})
+			Expect(result.IsError).To(BeFalse())
+			Expect(result.StructuredContent).To(HaveKeyWithValue("versions", []any{"2.0.0"}))
+		})
+
+		It("resolves and accepts public links", func() {
+			accepted := false
+			store.testFlightResolveLink = func(input appstore.TestFlightPublicLinkInput) (appstore.TestFlightPublicLinkOutput, error) {
+				return appstore.TestFlightPublicLinkOutput{Link: appstore.TestFlightPublicLink{
+					Status: appstore.TestFlightPublicLinkOpen,
+					App:    appstore.TestFlightPublicLinkApp{ID: 55, Name: "Beta", ProviderName: "Dev"},
+				}}, nil
+			}
+			store.testFlightAcceptLink = func(input appstore.TestFlightPublicLinkInput) error {
+				accepted = true
+
+				return nil
+			}
+
+			preview := call("resolve_testflight_link", map[string]any{"link": "CODE123"})
+			Expect(preview.IsError).To(BeFalse())
+			Expect(accepted).To(BeFalse())
+			Expect(preview.StructuredContent).To(HaveKeyWithValue("accepted", false))
+
+			joined := call("accept_testflight_link", map[string]any{"link": "CODE123"})
+			Expect(joined.IsError).To(BeFalse())
+			Expect(accepted).To(BeTrue())
+			Expect(joined.StructuredContent).To(HaveKeyWithValue("accepted", true))
+		})
+
+		It("downloads a TestFlight app", func() {
+			store.testFlightDownload = func(input appstore.TestFlightDownloadInput) (appstore.TestFlightDownloadOutput, error) {
+				Expect(input.AppID).To(Equal(int64(55)))
+				Expect(input.Version).To(Equal("2.0.0"))
+				Expect(input.OutputPath).To(Equal("beta.ipa"))
+
+				return appstore.TestFlightDownloadOutput{
+					DestinationPath: "beta.ipa", AppID: 55, BundleID: "com.example.beta",
+					Version: "2.0.0", BuildVersion: "9", BuildID: 123,
+				}, nil
+			}
+
+			result := call("download_testflight_app", map[string]any{"app_id": 55, "version": "2.0.0", "output": "beta.ipa"})
+			Expect(result.IsError).To(BeFalse())
+			Expect(result.StructuredContent).To(HaveKeyWithValue("output", "beta.ipa"))
+		})
+	})
 })
 
 type fakeMCPAppStore struct {
 	appstore.AppStore
-	accountInfo        func() (appstore.AccountInfoOutput, error)
-	search             func(appstore.SearchInput) (appstore.SearchOutput, error)
-	lookup             func(appstore.LookupInput) (appstore.LookupOutput, error)
-	ownedApps          func(appstore.OwnedAppsInput) (appstore.OwnedAppsOutput, error)
-	listVersions       func(appstore.ListVersionsInput) (appstore.ListVersionsOutput, error)
-	getVersionMetadata func(appstore.GetVersionMetadataInput) (appstore.GetVersionMetadataOutput, error)
-	purchase           func(appstore.PurchaseInput) error
-	download           func(appstore.DownloadInput) (appstore.DownloadOutput, error)
-	replicateSinf      func(appstore.ReplicateSinfInput) error
-	login              func(appstore.LoginInput) (appstore.LoginOutput, error)
+	accountInfo            func() (appstore.AccountInfoOutput, error)
+	search                 func(appstore.SearchInput) (appstore.SearchOutput, error)
+	lookup                 func(appstore.LookupInput) (appstore.LookupOutput, error)
+	ownedApps              func(appstore.OwnedAppsInput) (appstore.OwnedAppsOutput, error)
+	listVersions           func(appstore.ListVersionsInput) (appstore.ListVersionsOutput, error)
+	getVersionMetadata     func(appstore.GetVersionMetadataInput) (appstore.GetVersionMetadataOutput, error)
+	purchase               func(appstore.PurchaseInput) error
+	download               func(appstore.DownloadInput) (appstore.DownloadOutput, error)
+	replicateSinf          func(appstore.ReplicateSinfInput) error
+	login                  func(appstore.LoginInput) (appstore.LoginOutput, error)
+	testFlightLogin        func(appstore.TestFlightLoginInput) (appstore.TestFlightLoginOutput, error)
+	testFlightListApps     func(appstore.TestFlightListAppsInput) (appstore.TestFlightListAppsOutput, error)
+	testFlightListVersions func(appstore.TestFlightListVersionsInput) (appstore.TestFlightListVersionsOutput, error)
+	testFlightResolveLink  func(appstore.TestFlightPublicLinkInput) (appstore.TestFlightPublicLinkOutput, error)
+	testFlightAcceptLink   func(appstore.TestFlightPublicLinkInput) error
+	testFlightDownload     func(appstore.TestFlightDownloadInput) (appstore.TestFlightDownloadOutput, error)
 }
 
 func (s *fakeMCPAppStore) AccountInfo() (appstore.AccountInfoOutput, error) {
@@ -667,4 +785,28 @@ func (s *fakeMCPAppStore) ReplicateSinf(input appstore.ReplicateSinfInput) error
 
 func (s *fakeMCPAppStore) Login(input appstore.LoginInput) (appstore.LoginOutput, error) {
 	return s.login(input)
+}
+
+func (s *fakeMCPAppStore) TestFlightLogin(input appstore.TestFlightLoginInput) (appstore.TestFlightLoginOutput, error) {
+	return s.testFlightLogin(input)
+}
+
+func (s *fakeMCPAppStore) TestFlightListApps(input appstore.TestFlightListAppsInput) (appstore.TestFlightListAppsOutput, error) {
+	return s.testFlightListApps(input)
+}
+
+func (s *fakeMCPAppStore) TestFlightListVersions(input appstore.TestFlightListVersionsInput) (appstore.TestFlightListVersionsOutput, error) {
+	return s.testFlightListVersions(input)
+}
+
+func (s *fakeMCPAppStore) TestFlightResolvePublicLink(input appstore.TestFlightPublicLinkInput) (appstore.TestFlightPublicLinkOutput, error) {
+	return s.testFlightResolveLink(input)
+}
+
+func (s *fakeMCPAppStore) TestFlightAcceptPublicLink(input appstore.TestFlightPublicLinkInput) error {
+	return s.testFlightAcceptLink(input)
+}
+
+func (s *fakeMCPAppStore) TestFlightDownload(input appstore.TestFlightDownloadInput) (appstore.TestFlightDownloadOutput, error) {
+	return s.testFlightDownload(input)
 }

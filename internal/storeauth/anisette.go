@@ -30,6 +30,14 @@ const (
 	anisetteUserAgent  = "akd/1.0 CFNetwork/811.5.4 Darwin/16.7.0"
 )
 
+var (
+	// ErrInvalidState reports a persisted state that cannot be decoded.
+	ErrInvalidState = errors.New("invalid persisted anisette state")
+
+	// ErrNotProvisioned reports a state without machine provisioning.
+	ErrNotProvisioned = errors.New("store AMD state is not provisioned; run 'ipatool auth login' to authenticate")
+)
+
 type anisetteState struct {
 	Identifier, Provisioning []byte
 	RoutingInfo              uint64
@@ -42,6 +50,16 @@ type machineProvisioningEnvelope struct {
 // AnisetteHeaders provisions a local software identity when necessary and
 // returns a fresh machine-validation proof.
 func AnisetteHeaders(ctx context.Context, client *http.Client, encoded []byte) (http.Header, []byte, error) {
+	return machineHeaders(ctx, client, encoded, false)
+}
+
+// AccountHeaders preserves the GrandSlam machine identity between sign-ins.
+// Keep this state separate from Store AMD provisioning, which replaces its DB.
+func AccountHeaders(ctx context.Context, client *http.Client, encoded []byte) (http.Header, []byte, error) {
+	return machineHeaders(ctx, client, encoded, true)
+}
+
+func machineHeaders(ctx context.Context, client *http.Client, encoded []byte, reuse bool) (http.Header, []byte, error) {
 	if ctx == nil {
 		return nil, nil, errors.New("anisette context is nil")
 	}
@@ -56,8 +74,40 @@ func AnisetteHeaders(ctx context.Context, client *http.Client, encoded []byte) (
 
 	// Store provisioning replaces the ADI database. If its proof cannot be
 	// reused, start general machine provisioning from the persisted identity.
-	state.Provisioning = nil
-	state.RoutingInfo = 0
+	if !reuse {
+		state.Provisioning = nil
+		state.RoutingInfo = 0
+	}
+
+	if len(state.Provisioning) != 0 {
+		bundle, err := assets.Load(ctx)
+		if err != nil {
+			return nil, nil, fmt.Errorf("load anisette assets: %w", err)
+		}
+
+		adi, err := machine.OpenModernADI(ctx, bundle, state.Identifier, state.Provisioning)
+		if err != nil {
+			return nil, nil, fmt.Errorf("open anisette runtime: %w", err)
+		}
+		defer func() { _ = adi.Close() }()
+
+		mid, otp, err := adi.RequestOTP(machineDSID)
+		if err != nil {
+			return nil, nil, fmt.Errorf("generate anisette proof: %w", err)
+		}
+
+		state.Provisioning, err = adi.State()
+		if err != nil {
+			return nil, nil, fmt.Errorf("read anisette state: %w", err)
+		}
+
+		updated, err := json.Marshal(state)
+		if err != nil {
+			return nil, nil, errors.New("encode anisette state")
+		}
+
+		return anisetteHeaders(state, otp, mid), updated, nil
+	}
 
 	// Overlap the initial startMachineProvisioning round-trip with loading
 	// assets and booting the emulated ModernADI runtime.
@@ -238,7 +288,7 @@ func decodeAnisetteState(encoded []byte) (*anisetteState, error) {
 
 	var state anisetteState
 	if json.Unmarshal(encoded, &state) != nil || len(state.Identifier) != 16 || len(state.Provisioning) > anisetteLimit {
-		return nil, errors.New("invalid persisted anisette state")
+		return nil, ErrInvalidState
 	}
 
 	return &state, nil

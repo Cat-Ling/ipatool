@@ -111,16 +111,38 @@ func (t *appstore) resetStoreAMDSessionLocked() {
 }
 
 func (t *appstore) storeAMDProof(ctx context.Context, endpoint string, hardwareID []byte) (map[string]string, error) {
+	if !isStoreAMDCommerceURL(endpoint) {
+		return nil, errors.New("store AMD proof endpoint is not allowlisted")
+	}
+
+	return t.amdProof(ctx, endpoint, hardwareID)
+}
+
+func (t *appstore) testFlightAMDProof(ctx context.Context, endpoint string) (map[string]string, error) {
+	if !isTestFlightAPIURL(endpoint) {
+		return nil, errors.New("TestFlight AMD proof endpoint is not allowlisted")
+	}
+
+	macAddr, err := t.machine.MacAddress()
+	if err != nil {
+		return nil, fmt.Errorf("failed to get mac address: %w", err)
+	}
+
+	_, hardwareID, err := machineIdentity(macAddr)
+	if err != nil {
+		return nil, err
+	}
+
+	return t.amdProof(ctx, endpoint, hardwareID)
+}
+
+func (t *appstore) amdProof(ctx context.Context, endpoint string, hardwareID []byte) (map[string]string, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 
 	if len(hardwareID) != 6 {
 		return nil, errors.New("store AMD proof requires a six-byte device GUID")
-	}
-
-	if !isStoreAMDCommerceURL(endpoint) {
-		return nil, errors.New("store AMD proof endpoint is not allowlisted")
 	}
 
 	unlock, err := t.lockAuthState(ctx)
@@ -197,6 +219,26 @@ func (t *appstore) storeAMDProof(ctx context.Context, endpoint string, hardwareI
 	t.anisetteState = state
 
 	return proof, nil
+}
+
+func isTestFlightAPIURL(endpoint string) bool {
+	if strings.Contains(endpoint, "#") {
+		return false
+	}
+
+	parsed, err := url.ParseRequestURI(endpoint)
+	if err != nil || parsed.Scheme != "https" || parsed.User != nil || parsed.Fragment != "" ||
+		parsed.RawPath != "" || parsed.Opaque != "" || parsed.RawQuery != "" || parsed.ForceQuery ||
+		(parsed.Port() != "" && parsed.Port() != "443") || strings.ToLower(parsed.Hostname()) != "testflight.apple.com" {
+		return false
+	}
+
+	parts := strings.Split(strings.TrimPrefix(parsed.Path, "/"), "/")
+	if len(parts) < 2 || len(parts[0]) != 2 || parts[0][0] != 'v' || parts[0][1] < '1' || parts[0][1] > '9' {
+		return false
+	}
+
+	return true
 }
 
 func isStoreAMDCommerceURL(endpoint string) bool {

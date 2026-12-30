@@ -134,6 +134,8 @@ var _ = Describe("Persistent kbsync cache", func() {
 		store := newStore()
 		store.storeKBSync(dsid, guid, blob)
 		chain.EXPECT().Remove("account").Return(nil)
+		chain.EXPECT().Remove(testFlightSessionKeychainKey).Return(nil)
+		chain.EXPECT().Remove(accountAnisetteKeychainKey).Return(nil)
 		Expect(store.Revoke()).To(Succeed())
 		Expect(stored).To(BeNil())
 		Expect(removed).To(Equal(1))

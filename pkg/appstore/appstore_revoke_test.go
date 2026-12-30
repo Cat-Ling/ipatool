@@ -36,6 +36,8 @@ var _ = Describe("AppStore (Revoke)", func() {
 				Remove("account").
 				Return(nil)
 			mockKeychain.EXPECT().Remove(kbsyncCacheKey).Return(nil)
+			mockKeychain.EXPECT().Remove(testFlightSessionKeychainKey).Return(nil)
+			mockKeychain.EXPECT().Remove(accountAnisetteKeychainKey).Return(nil)
 		})
 
 		It("returns data", func() {
@@ -44,9 +46,11 @@ var _ = Describe("AppStore (Revoke)", func() {
 		})
 	})
 
-	DescribeTable("revokes accounts saved before a kbsync cache existed", func(missing error) {
+	DescribeTable("revokes accounts saved before a kbsync cache or TestFlight session existed", func(missing error) {
 		mockKeychain.EXPECT().Remove("account").Return(nil)
 		mockKeychain.EXPECT().Remove(kbsyncCacheKey).Return(missing)
+		mockKeychain.EXPECT().Remove(testFlightSessionKeychainKey).Return(missing)
+		mockKeychain.EXPECT().Remove(accountAnisetteKeychainKey).Return(missing)
 		Expect(appstore.Revoke()).To(Succeed())
 	},
 		Entry("native keychain", keyring.ErrKeyNotFound),
@@ -56,7 +60,17 @@ var _ = Describe("AppStore (Revoke)", func() {
 	It("reports a cache removal failure after removing the account", func() {
 		mockKeychain.EXPECT().Remove("account").Return(nil)
 		mockKeychain.EXPECT().Remove(kbsyncCacheKey).Return(errors.New("cache unavailable"))
+		mockKeychain.EXPECT().Remove(testFlightSessionKeychainKey).Return(nil)
+		mockKeychain.EXPECT().Remove(accountAnisetteKeychainKey).Return(nil)
 		Expect(appstore.Revoke()).To(MatchError("failed to remove kbsync cache from keychain: cache unavailable"))
+	})
+
+	It("reports a TestFlight session removal failure", func() {
+		mockKeychain.EXPECT().Remove("account").Return(nil)
+		mockKeychain.EXPECT().Remove(kbsyncCacheKey).Return(nil)
+		mockKeychain.EXPECT().Remove(testFlightSessionKeychainKey).Return(errors.New("session unavailable"))
+		mockKeychain.EXPECT().Remove(accountAnisetteKeychainKey).Return(nil)
+		Expect(appstore.Revoke()).To(MatchError("failed to remove TestFlight session from keychain: session unavailable"))
 	})
 
 	When("keychain returns error", func() {
@@ -65,6 +79,8 @@ var _ = Describe("AppStore (Revoke)", func() {
 				Remove("account").
 				Return(errors.New(""))
 			mockKeychain.EXPECT().Remove(kbsyncCacheKey).Return(nil)
+			mockKeychain.EXPECT().Remove(testFlightSessionKeychainKey).Return(nil)
+			mockKeychain.EXPECT().Remove(accountAnisetteKeychainKey).Return(nil)
 		})
 
 		It("returns wrapped error", func() {

@@ -44,6 +44,7 @@ jobs:
         env:
           GOOS: windows
           GOARCH: amd64
+          GOAMD64: v1
           VERSION: ${{ needs.get_version.outputs.version }}
       - run: go build -ldflags="-X github.com/majd/ipatool/v2/cmd.version=$VERSION" -o ipatool-$VERSION-macos-arm64
         env:
@@ -57,6 +58,7 @@ jobs:
         env:
           GOOS: darwin
           GOARCH: amd64
+          GOAMD64: v1
           VERSION: ${{ needs.get_version.outputs.version }}
           CGO_CFLAGS: -mmacosx-version-min=10.15
           CGO_LDFLAGS: -mmacosx-version-min=10.15
@@ -91,9 +93,11 @@ jobs:
         include:
           - arch: arm64
             runner: ubuntu-24.04-arm
+            cgo_flags: ""
           - arch: amd64
             # Keep cgo's native toolchain on baseline x86-64.
             runner: ubuntu-24.04
+            cgo_flags: -march=x86-64
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -103,6 +107,9 @@ jobs:
       - run: go build -ldflags="-X github.com/majd/ipatool/v2/cmd.version=$VERSION" -o ipatool-$VERSION-linux-$GOARCH
         env:
           GOARCH: ${{ matrix.arch }}
+          GOAMD64: v1
+          CGO_CFLAGS: ${{ matrix.cgo_flags }}
+          CGO_LDFLAGS: ${{ matrix.cgo_flags }}
           VERSION: ${{ needs.get_version.outputs.version }}
       - name: Check x86-64 compatibility
         if: matrix.arch == 'amd64'
@@ -136,6 +143,8 @@ jobs:
   release_ios:
     name: Release for iOS
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     needs: [get_version, build_ios, release_windows]
     steps:
       - uses: actions/checkout@v4
@@ -159,6 +168,8 @@ jobs:
   release_windows:
     name: Release for Windows
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     needs: [get_version, build]
     strategy:
       fail-fast: false
@@ -186,6 +197,8 @@ jobs:
   release_linux:
     name: Release for Linux
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     needs: [get_version, build_linux, release_windows]
     strategy:
       fail-fast: false
@@ -213,6 +226,8 @@ jobs:
   release_macos:
     name: Release for macOS
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     needs: [get_version, build, build_linux, release_windows, release_linux]
     steps:
       - uses: actions/checkout@v4
@@ -247,13 +262,15 @@ jobs:
           tag: ${{ github.ref }}
           overwrite: false
           file_glob: true
-      - uses: actions/checkout@v4
+      - if: github.repository == 'majd/ipatool'
+        uses: actions/checkout@v4
         with:
           repository: ${{ secrets.HOMEBREW_REPO }}
           ref: main
           token: ${{ secrets.GH_TOKEN }}
           path: homebrew-repo
-      - run: |
+      - if: github.repository == 'majd/ipatool'
+        run: |
           cd homebrew-repo
           sed -i "3s/.*/    sha256 \"$SHA256_ARM64\"/" Casks/ipatool.rb
           sed -i "4s/.*/    url \"https:\/\/github.com\/majd\/ipatool\/releases\/download\/v${{ needs.get_version.outputs.version }}\/ipatool-${{ needs.get_version.outputs.version }}-macos-arm64.tar.gz\"/" Casks/ipatool.rb

@@ -44,7 +44,7 @@ type mcpTools struct {
 
 func newMCPServer(store appstore.AppStore) *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{Name: "ipatool", Version: version}, &mcp.ServerOptions{
-		Instructions: "Use the existing ipatool account. If authentication is required, ask the user to run ipatool auth login outside MCP. Purchases support free apps only.",
+		Instructions: "Use the existing ipatool account. If authentication is required, ask the user to run ipatool auth login outside MCP. If TestFlight authentication requires 2FA, ask the user to run ipatool testflight auth login outside MCP. Purchases support free apps only.",
 	})
 	tools := &mcpTools{store: store, gate: make(chan struct{}, 1)}
 	addMCPTool(server, tools, "search_apps", "Search for apps on the App Store.", true, tools.search)
@@ -53,6 +53,11 @@ func newMCPServer(store appstore.AppStore) *mcp.Server {
 	addMCPTool(server, tools, "get_version_metadata", "Retrieve the display version and release date for a specific external version identifier of an app.", true, tools.getVersionMetadata)
 	addMCPTool(server, tools, "list_purchases", "List apps owned by the authenticated account, with pagination.", true, tools.listPurchases)
 	addMCPTool(server, tools, "purchase_app", "Obtain a license for a free app. Paid apps are not supported.", false, tools.purchase)
+	addMCPTool(server, tools, "list_testflight_apps", "List TestFlight beta apps available to the authenticated account.", true, tools.listTestFlightApps)
+	addMCPTool(server, tools, "list_testflight_versions", "List available TestFlight train versions for a beta app.", true, tools.listTestFlightVersions)
+	addMCPTool(server, tools, "resolve_testflight_link", "Preview a TestFlight public invite link or code without joining.", true, tools.resolveTestFlightLink)
+	addMCPTool(server, tools, "accept_testflight_link", "Accept a TestFlight public invite link or code.", false, tools.acceptTestFlightLink)
+	addMCPTool(server, tools, "download_testflight_app", "Download a TestFlight beta IPA to the local filesystem.", false, tools.downloadTestFlightApp)
 
 	return server
 }

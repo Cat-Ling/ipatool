@@ -362,3 +362,231 @@ func (t *mcpTools) purchase(ctx context.Context, input mcpAppInput) (mcpPurchase
 		}, nil
 	})
 }
+
+type mcpTestFlightEmptyInput struct{}
+
+type mcpTestFlightAppsOutput struct {
+	Count   int                      `json:"count"`
+	Apps    []appstore.TestFlightApp `json:"apps"`
+	Success bool                     `json:"success"`
+}
+
+type mcpTestFlightVersionsInput struct {
+	AppID int64 `json:"app_id" jsonschema:"Numeric TestFlight app ID (required)"`
+}
+
+type mcpTestFlightVersionsOutput struct {
+	AppID    int64    `json:"app_id"`
+	Versions []string `json:"versions"`
+	Success  bool     `json:"success"`
+}
+
+type mcpTestFlightLinkInput struct {
+	Link string `json:"link" jsonschema:"TestFlight public invite URL or alphanumeric code (required)"`
+}
+
+type mcpTestFlightLinkOutput struct {
+	AppID                int64  `json:"app_id"`
+	Name                 string `json:"name"`
+	DeveloperName        string `json:"developerName"`
+	Status               string `json:"status"`
+	CompatibilityWarning string `json:"compatibilityWarning,omitempty"`
+	Accepted             bool   `json:"accepted"`
+	Success              bool   `json:"success"`
+}
+
+type mcpTestFlightDownloadInput struct {
+	AppID    int64  `json:"app_id" jsonschema:"Numeric TestFlight app ID (required)"`
+	Version  string `json:"version,omitempty" jsonschema:"TestFlight train version; defaults to latest"`
+	Output   string `json:"output,omitempty" jsonschema:"Destination file or directory; defaults to the server's working directory"`
+	DeviceID string `json:"udid,omitempty" jsonschema:"Optional 40-hex-digit TestFlight download identity override"`
+}
+
+type mcpTestFlightDownloadOutput struct {
+	AppID        int64  `json:"app_id"`
+	BundleID     string `json:"bundleID"`
+	Version      string `json:"version"`
+	BuildVersion string `json:"buildVersion"`
+	BuildID      int64  `json:"buildID"`
+	Output       string `json:"output"`
+	Success      bool   `json:"success"`
+}
+
+func withMCPTestFlight[Out any](ctx context.Context, store appstore.AppStore, deviceID string, operation func(appstore.Account) (Out, error)) (Out, error) {
+	var zero Out
+
+	info, err := store.AccountInfo()
+	if err != nil {
+		return zero, fmt.Errorf("account unavailable; run 'ipatool auth login' before using MCP: %w", err)
+	}
+
+	output, err := operation(info.Account)
+	if !errors.Is(err, appstore.ErrTestFlightSessionExpired) {
+		return output, err
+	}
+
+	if err := ctx.Err(); err != nil {
+		return zero, fmt.Errorf("tool call canceled: %w", err)
+	}
+
+	if _, loginErr := store.TestFlightLogin(appstore.TestFlightLoginInput{
+		Context:         ctx,
+		Account:         info.Account,
+		DeviceID:        deviceID,
+		TriggerAuthCode: false,
+	}); loginErr != nil {
+		if errors.Is(loginErr, appstore.ErrAuthCodeRequired) {
+			return zero, errors.New("TestFlight authentication requires 2FA; run 'ipatool testflight auth login' outside MCP")
+		}
+
+		return zero, fmt.Errorf("TestFlight session refresh failed: %w", loginErr)
+	}
+
+	output, err = operation(info.Account)
+	if err != nil {
+		return zero, fmt.Errorf("TestFlight operation failed after session refresh: %w", err)
+	}
+
+	return output, nil
+}
+
+//nolint:wrapcheck
+func (t *mcpTools) listTestFlightApps(ctx context.Context, _ mcpTestFlightEmptyInput) (mcpTestFlightAppsOutput, error) {
+	return withMCPTestFlight(ctx, t.store, "", func(acc appstore.Account) (mcpTestFlightAppsOutput, error) {
+		out, err := t.store.TestFlightListApps(appstore.TestFlightListAppsInput{Context: ctx, Account: acc})
+		if err != nil {
+			return mcpTestFlightAppsOutput{}, err
+		}
+
+		apps := out.Apps
+		if apps == nil {
+			apps = []appstore.TestFlightApp{}
+		}
+
+		return mcpTestFlightAppsOutput{Count: len(apps), Apps: apps, Success: true}, nil
+	})
+}
+
+//nolint:wrapcheck
+func (t *mcpTools) listTestFlightVersions(ctx context.Context, input mcpTestFlightVersionsInput) (mcpTestFlightVersionsOutput, error) {
+	if input.AppID <= 0 {
+		return mcpTestFlightVersionsOutput{}, errors.New("a positive TestFlight app ID must be specified")
+	}
+
+	return withMCPTestFlight(ctx, t.store, "", func(acc appstore.Account) (mcpTestFlightVersionsOutput, error) {
+		out, err := t.store.TestFlightListVersions(appstore.TestFlightListVersionsInput{
+			Context: ctx,
+			Account: acc,
+			AppID:   input.AppID,
+		})
+		if err != nil {
+			return mcpTestFlightVersionsOutput{}, err
+		}
+
+		versions := make([]string, 0, len(out.Versions))
+		for _, v := range out.Versions {
+			versions = append(versions, v.Name)
+		}
+
+		return mcpTestFlightVersionsOutput{AppID: input.AppID, Versions: versions, Success: true}, nil
+	})
+}
+
+//nolint:wrapcheck
+func (t *mcpTools) resolveTestFlightLink(ctx context.Context, input mcpTestFlightLinkInput) (mcpTestFlightLinkOutput, error) {
+	if _, err := appstore.ParseTestFlightPublicLink(input.Link); err != nil {
+		return mcpTestFlightLinkOutput{}, err
+	}
+
+	return withMCPTestFlight(ctx, t.store, "", func(acc appstore.Account) (mcpTestFlightLinkOutput, error) {
+		out, err := t.store.TestFlightResolvePublicLink(appstore.TestFlightPublicLinkInput{
+			Context: ctx,
+			Account: acc,
+			Link:    input.Link,
+		})
+		if err != nil {
+			return mcpTestFlightLinkOutput{}, err
+		}
+
+		return mcpTestFlightLinkOutput{
+			AppID:                out.Link.App.ID,
+			Name:                 out.Link.App.Name,
+			DeveloperName:        out.Link.App.ProviderName,
+			Status:               out.Link.Status,
+			CompatibilityWarning: out.Link.CompatibilityWarning(),
+			Accepted:             false,
+			Success:              true,
+		}, nil
+	})
+}
+
+//nolint:wrapcheck
+func (t *mcpTools) acceptTestFlightLink(ctx context.Context, input mcpTestFlightLinkInput) (mcpTestFlightLinkOutput, error) {
+	if _, err := appstore.ParseTestFlightPublicLink(input.Link); err != nil {
+		return mcpTestFlightLinkOutput{}, err
+	}
+
+	return withMCPTestFlight(ctx, t.store, "", func(acc appstore.Account) (mcpTestFlightLinkOutput, error) {
+		out, err := t.store.TestFlightResolvePublicLink(appstore.TestFlightPublicLinkInput{
+			Context: ctx,
+			Account: acc,
+			Link:    input.Link,
+		})
+		if err != nil {
+			return mcpTestFlightLinkOutput{}, err
+		}
+
+		if err := out.Link.AvailabilityError(); err != nil {
+			return mcpTestFlightLinkOutput{}, err
+		}
+
+		if err := t.store.TestFlightAcceptPublicLink(appstore.TestFlightPublicLinkInput{
+			Context: ctx,
+			Account: acc,
+			Link:    input.Link,
+		}); err != nil {
+			return mcpTestFlightLinkOutput{}, err
+		}
+
+		return mcpTestFlightLinkOutput{
+			AppID:                out.Link.App.ID,
+			Name:                 out.Link.App.Name,
+			DeveloperName:        out.Link.App.ProviderName,
+			Status:               out.Link.Status,
+			CompatibilityWarning: out.Link.CompatibilityWarning(),
+			Accepted:             true,
+			Success:              true,
+		}, nil
+	})
+}
+
+//nolint:wrapcheck
+func (t *mcpTools) downloadTestFlightApp(ctx context.Context, input mcpTestFlightDownloadInput) (mcpTestFlightDownloadOutput, error) {
+	if input.AppID <= 0 {
+		return mcpTestFlightDownloadOutput{}, errors.New("a positive TestFlight app ID must be specified")
+	}
+
+	return withMCPTestFlight(ctx, t.store, input.DeviceID, func(acc appstore.Account) (mcpTestFlightDownloadOutput, error) {
+		out, err := t.store.TestFlightDownload(appstore.TestFlightDownloadInput{
+			Context:    ctx,
+			Account:    acc,
+			AppID:      input.AppID,
+			Version:    input.Version,
+			DeviceID:   input.DeviceID,
+			OutputPath: input.Output,
+		})
+		if err != nil {
+			return mcpTestFlightDownloadOutput{}, err
+		}
+
+		return mcpTestFlightDownloadOutput{
+			AppID:        out.AppID,
+			BundleID:     out.BundleID,
+			Version:      out.Version,
+			BuildVersion: out.BuildVersion,
+			BuildID:      out.BuildID,
+			Output:       out.DestinationPath,
+			Success:      true,
+		}, nil
+	})
+}

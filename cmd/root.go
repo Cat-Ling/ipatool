@@ -52,6 +52,7 @@ func rootCmd() *cobra.Command {
 	cmd.AddCommand(searchCmd())
 	cmd.AddCommand(ListVersionsCmd())
 	cmd.AddCommand(getVersionMetadataCmd())
+	cmd.AddCommand(testflightCmd())
 	cmd.AddCommand(mcpCmd())
 
 	return cmd

@@ -233,6 +233,8 @@ func (*appstore) validatePackagePlatform(path string, platform Platform) error {
 	}
 	defer reader.Close()
 
+	registerAppleZIPDecompressor(&reader.Reader)
+
 	for _, file := range reader.File {
 		if !isTopLevelAppInfoPlist(file.Name) {
 			continue
@@ -503,6 +505,8 @@ func (t *appstore) applyPatchesWithSinfs(item downloadItemResult, acc Account, s
 		return fmt.Errorf("failed to open zip reader: %w", err)
 	}
 	defer srcZip.Close()
+
+	registerAppleZIPDecompressor(&srcZip.Reader)
 
 	dstFile, err := t.os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
 	if err != nil {

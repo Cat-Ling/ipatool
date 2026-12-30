@@ -36,7 +36,7 @@ func OpenStoreAMDSession(ctx context.Context, encoded []byte) (*StoreAMDSession,
 	}
 
 	if len(state.Provisioning) == 0 {
-		return nil, errors.New("store AMD state is not provisioned; run 'ipatool auth login' to authenticate")
+		return nil, ErrNotProvisioned
 	}
 
 	var (

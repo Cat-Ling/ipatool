@@ -1,6 +1,7 @@
 package appstore
 
 import (
+	"context"
 	gohttp "net/http"
 	"sync"
 	"time"
@@ -40,6 +41,22 @@ type AppStore interface {
 	GetVersionMetadata(input GetVersionMetadataInput) (GetVersionMetadataOutput, error)
 	// Bag fetches the bag which contains endpoint definitions.
 	Bag(input BagInput) (BagOutput, error)
+	// TestFlightLogin authenticates with TestFlight using the active App Store account.
+	TestFlightLogin(input TestFlightLoginInput) (TestFlightLoginOutput, error)
+	// TestFlightSessionInfo returns the saved TestFlight session metadata.
+	TestFlightSessionInfo(input TestFlightSessionInfoInput) (TestFlightSessionInfoOutput, error)
+	// TestFlightRevoke removes the saved TestFlight session and account machine state.
+	TestFlightRevoke() error
+	// TestFlightListApps lists TestFlight apps available to the authenticated account.
+	TestFlightListApps(input TestFlightListAppsInput) (TestFlightListAppsOutput, error)
+	// TestFlightListVersions lists available TestFlight train versions for an app.
+	TestFlightListVersions(input TestFlightListVersionsInput) (TestFlightListVersionsOutput, error)
+	// TestFlightResolvePublicLink previews a TestFlight public invite link or code.
+	TestFlightResolvePublicLink(input TestFlightPublicLinkInput) (TestFlightPublicLinkOutput, error)
+	// TestFlightAcceptPublicLink accepts a TestFlight public invite link or code.
+	TestFlightAcceptPublicLink(input TestFlightPublicLinkInput) error
+	// TestFlightDownload downloads and prepares a TestFlight IPA package.
+	TestFlightDownload(input TestFlightDownloadInput) (TestFlightDownloadOutput, error)
 }
 
 type appstore struct {
@@ -75,6 +92,10 @@ type appstore struct {
 	amdWarmup              *amdWarmupState
 	bagMu                  sync.Mutex
 	cachedBags             map[string]urlBag
+	testFlightHTTP         *gohttp.Client
+	testFlightAPIBaseURL   string
+	testFlightBagURL       string
+	testFlightAMD          func(ctx context.Context, endpoint string) (map[string]string, error)
 }
 
 type Args struct {
@@ -108,27 +129,30 @@ func NewAppStore(args Args) AppStore {
 	}
 
 	return &appstore{
-		keychain:            args.Keychain,
-		stateDirectory:      args.StateDirectory,
-		loginClient:         http.NewClient[loginResult](http.Args{CookieJar: args.CookieJar, Authentication: true, Executor: backend.Client("authenticate")}),
-		searchClient:        http.NewClient[searchResult](clientArgs),
-		purchaseClient:      http.NewClient[purchaseResult](http.Args{CookieJar: args.CookieJar, Executor: backend.Client("purchase")}),
-		termsClient:         http.NewClient[termsResult](http.Args{CookieJar: args.CookieJar, Timeout: http.DefaultAuthenticationTimeout, Executor: backend.Client("request")}),
-		downloadClient:      http.NewClient[downloadResult](clientArgs),
-		kbsyncGenerator:     defaultKBSyncGenerator,
-		platformClient:      http.NewClient[platformVersionLookupResult](clientArgs),
-		storefrontClient:    http.NewClient[[]byte](clientArgs),
-		storefrontBagClient: http.NewClient[storefrontBagResult](http.Args{CookieJar: args.CookieJar, Timeout: http.DefaultAuthenticationTimeout, Executor: backend.Client("bag-direct")}),
-		bagClient:           http.NewClient[bagResult](http.Args{CookieJar: args.CookieJar, Timeout: http.DefaultAuthenticationTimeout, Executor: backend.Client("bag-direct")}),
-		ownedAppsClient:     http.NewClient[[]byte](clientArgs),
-		httpClient:          http.NewClient[interface{}](http.Args{CookieJar: args.CookieJar, Executor: backend.Client("transfer")}),
-		macDecrypterFactory: defaultMacPackageDecrypterFactory,
-		actionSignerFactory: actionSignerFactory,
-		authRetrySleep:      time.Sleep,
-		machine:             args.Machine,
-		os:                  args.OperatingSystem,
-		authBackend:         backend,
-		authHTTP:            authHTTP,
+		keychain:             args.Keychain,
+		stateDirectory:       args.StateDirectory,
+		loginClient:          http.NewClient[loginResult](http.Args{CookieJar: args.CookieJar, Authentication: true, Executor: backend.Client("authenticate")}),
+		searchClient:         http.NewClient[searchResult](clientArgs),
+		purchaseClient:       http.NewClient[purchaseResult](http.Args{CookieJar: args.CookieJar, Executor: backend.Client("purchase")}),
+		termsClient:          http.NewClient[termsResult](http.Args{CookieJar: args.CookieJar, Timeout: http.DefaultAuthenticationTimeout, Executor: backend.Client("request")}),
+		downloadClient:       http.NewClient[downloadResult](clientArgs),
+		kbsyncGenerator:      defaultKBSyncGenerator,
+		platformClient:       http.NewClient[platformVersionLookupResult](clientArgs),
+		storefrontClient:     http.NewClient[[]byte](clientArgs),
+		storefrontBagClient:  http.NewClient[storefrontBagResult](http.Args{CookieJar: args.CookieJar, Timeout: http.DefaultAuthenticationTimeout, Executor: backend.Client("bag-direct")}),
+		bagClient:            http.NewClient[bagResult](http.Args{CookieJar: args.CookieJar, Timeout: http.DefaultAuthenticationTimeout, Executor: backend.Client("bag-direct")}),
+		ownedAppsClient:      http.NewClient[[]byte](clientArgs),
+		httpClient:           http.NewClient[interface{}](http.Args{CookieJar: args.CookieJar, Executor: backend.Client("transfer")}),
+		macDecrypterFactory:  defaultMacPackageDecrypterFactory,
+		actionSignerFactory:  actionSignerFactory,
+		authRetrySleep:       time.Sleep,
+		machine:              args.Machine,
+		os:                   args.OperatingSystem,
+		authBackend:          backend,
+		authHTTP:             authHTTP,
+		testFlightHTTP:       newTestFlightHTTPClient(),
+		testFlightAPIBaseURL: defaultTestFlightAPIOrigin,
+		testFlightBagURL:     defaultTestFlightBagURL,
 	}
 }
 

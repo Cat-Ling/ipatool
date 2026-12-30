@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <code>ipatool</code> is a command line tool that allows you to search for iOS, iPadOS, tvOS, watchOS, visionOS, and macOS apps on the <a href="https://apps.apple.com">App Store</a>, and download <code>.ipa</code> or macOS <code>.pkg</code> app packages.
+  <code>ipatool</code> is a command line tool that allows you to search for iOS, iPadOS, tvOS, watchOS, visionOS, and macOS apps on the <a href="https://apps.apple.com">App Store</a>, browse and join <a href="https://testflight.apple.com">TestFlight</a> betas, and download <code>.ipa</code> or macOS <code>.pkg</code> app packages.
 </p>
 
 <p align="center">
@@ -53,6 +53,7 @@ Available Commands:
   mcp                  Serve App Store tools over MCP using stdio
   purchase             Obtain a license for the app from the App Store
   search               Search for iOS, iPadOS, tvOS, watchOS, visionOS, and macOS apps available on the App Store
+  testflight           Browse, join, and download TestFlight beta apps
 
 Flags:
       --format format                sets output format for command; can be 'text', 'json' (default text)

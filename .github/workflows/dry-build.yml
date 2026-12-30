@@ -1,9 +1,13 @@
 name: Dry Build
 
 on:
+  push:
+    branches:
+      - main
   pull_request:
     branches:
       - main
+  workflow_dispatch:
 
 jobs:
   build_windows:
@@ -23,6 +27,7 @@ jobs:
         env:
           GOOS: windows
           GOARCH: ${{ matrix.arch }}
+          GOAMD64: v1
   build_linux:
     name: Build for Linux
     runs-on: ${{ matrix.runner }}
@@ -32,9 +37,11 @@ jobs:
         include:
           - arch: arm64
             runner: ubuntu-24.04-arm
+            cgo_flags: ""
           - arch: amd64
             # Keep cgo's native toolchain on baseline x86-64.
             runner: ubuntu-24.04
+            cgo_flags: -march=x86-64
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -44,6 +51,9 @@ jobs:
       - run: go build -o ipatool-linux-$GOARCH
         env:
           GOARCH: ${{ matrix.arch }}
+          GOAMD64: v1
+          CGO_CFLAGS: ${{ matrix.cgo_flags }}
+          CGO_LDFLAGS: ${{ matrix.cgo_flags }}
       - name: Check x86-64 compatibility
         if: matrix.arch == 'amd64'
         run: go test -count=1 -tags=release .
@@ -66,6 +76,7 @@ jobs:
         env:
           GOOS: darwin
           GOARCH: ${{ matrix.arch }}
+          GOAMD64: v1
           CGO_ENABLED: 1
           CGO_CFLAGS: -mmacosx-version-min=10.15
           CGO_LDFLAGS: -mmacosx-version-min=10.15
