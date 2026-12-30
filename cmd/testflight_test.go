@@ -234,12 +234,13 @@ var _ = Describe("TestFlight command", func() {
 			BuildID:         9,
 		}
 
-		Expect(run(false, "download", "100", "--version", "2.0.0", "-o", "beta.ipa")).To(Succeed())
+		Expect(run(false, "download", "100", "--version", "2.0.0", "-o", "beta.ipa", "--no-parallel")).To(Succeed())
 		Expect(store.loginCalls).To(Equal(1))
 		Expect(store.downloadCalls).To(Equal(2))
 		Expect(store.downloadInput.AppID).To(Equal(int64(100)))
 		Expect(store.downloadInput.Version).To(Equal("2.0.0"))
 		Expect(store.downloadInput.OutputPath).To(Equal("beta.ipa"))
+		Expect(store.downloadInput.DisableParallelDownload).To(BeTrue())
 	})
 
 	It("reports a clear error when auto-auth requires 2FA non-interactively", func() {

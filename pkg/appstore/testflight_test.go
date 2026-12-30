@@ -617,7 +617,7 @@ func TestCompleteTestFlightDownloadWithLZFSEPackage(t *testing.T) {
 	}
 	identity := testFlightFramework{BundleID: "com.example.beta", Version: "2.3.0", BuildVersion: "9"}
 
-	if err := store.completeTestFlightDownload(context.Background(), Account{Email: "tester@example.com"}, ticket, identity, outPath, nil); err != nil {
+	if err := store.completeTestFlightDownload(context.Background(), Account{Email: "tester@example.com"}, ticket, identity, outPath, nil, true); err != nil {
 		t.Fatalf("completeTestFlightDownload() failed: %v", err)
 	}
 

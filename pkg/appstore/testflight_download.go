@@ -24,13 +24,14 @@ const testFlightPackageHost = "iosapps.itunes.apple.com"
 var testFlightIdentityToken = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 
 type TestFlightDownloadInput struct {
-	Context    context.Context
-	Account    Account
-	AppID      int64
-	Version    string
-	DeviceID   string
-	OutputPath string
-	Progress   *progressbar.ProgressBar
+	Context                 context.Context
+	Account                 Account
+	AppID                   int64
+	Version                 string
+	DeviceID                string
+	OutputPath              string
+	Progress                *progressbar.ProgressBar
+	DisableParallelDownload bool
 }
 
 type TestFlightDownloadOutput struct {
@@ -171,7 +172,17 @@ func (t *appstore) TestFlightDownload(input TestFlightDownloadInput) (TestFlight
 		return TestFlightDownloadOutput{}, fmt.Errorf("failed to resolve destination path: %w", err)
 	}
 
-	if err := t.completeTestFlightDownload(ctx, input.Account, ticket, identity, destination, input.Progress); err != nil {
+	if input.AppID > 0 {
+		if ticket.Metadata == nil {
+			ticket.Metadata = make(map[string]any)
+		}
+
+		if _, hasItemID := ticket.Metadata["itemId"]; !hasItemID {
+			ticket.Metadata["itemId"] = uint64(input.AppID)
+		}
+	}
+
+	if err := t.completeTestFlightDownload(ctx, input.Account, ticket, identity, destination, input.Progress, !input.DisableParallelDownload); err != nil {
 		return TestFlightDownloadOutput{}, err
 	}
 
@@ -192,6 +203,7 @@ func (t *appstore) completeTestFlightDownload(
 	identity testFlightFramework,
 	destination string,
 	progress *progressbar.ProgressBar,
+	allowParallel bool,
 ) error {
 	dir, err := os.MkdirTemp(filepath.Dir(destination), ".ipatool-testflight-*")
 	if err != nil {
@@ -228,7 +240,7 @@ func (t *appstore) completeTestFlightDownload(
 			}{decrypter: d, err: initErr}
 		}()
 
-		if err := t.downloadFile(ctx, ticket.URL, encrypted, progress); err != nil {
+		if err := t.downloadFileWithOptions(ctx, ticket.URL, encrypted, progress, allowParallel); err != nil {
 			cancelDec()
 
 			res := <-decCh
@@ -244,7 +256,7 @@ func (t *appstore) completeTestFlightDownload(
 
 		decrypter, decErr = res.decrypter, res.err
 	} else {
-		if err := t.downloadFile(ctx, ticket.URL, encrypted, progress); err != nil {
+		if err := t.downloadFileWithOptions(ctx, ticket.URL, encrypted, progress, allowParallel); err != nil {
 			return fmt.Errorf("failed to download TestFlight package: %w", err)
 		}
 

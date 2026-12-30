@@ -20,6 +20,7 @@ func downloadCmd() *cobra.Command {
 func downloadCmdWithAppStore(appStore func() appstore.AppStore) *cobra.Command {
 	var (
 		acquireLicense    bool
+		disableParallel   bool
 		outputPath        string
 		appID             int64
 		bundleID          string
@@ -112,7 +113,7 @@ func downloadCmdWithAppStore(appStore func() appstore.AppStore) *cobra.Command {
 
 				interactive, _ := cmd.Context().Value(interactiveKey).(bool)
 				var progress *progressbar.ProgressBar
-				if interactive {
+				if interactive && !isJSONOutput(cmd) {
 					progress = progressbar.NewOptions64(1,
 						progressbar.OptionSetDescription("downloading"),
 						progressbar.OptionSetWriter(os.Stdout),
@@ -130,14 +131,15 @@ func downloadCmdWithAppStore(appStore func() appstore.AppStore) *cobra.Command {
 				}
 
 				out, err := store.Download(appstore.DownloadInput{
-					Context:           cmd.Context(),
-					Account:           acc,
-					App:               app,
-					OutputPath:        outputPath,
-					Progress:          progress,
-					ExternalVersionID: externalVersionID,
-					Platform:          platform,
-					ApplySinfs:        true,
+					Context:                 cmd.Context(),
+					Account:                 acc,
+					App:                     app,
+					OutputPath:              outputPath,
+					Progress:                progress,
+					ExternalVersionID:       externalVersionID,
+					Platform:                platform,
+					ApplySinfs:              true,
+					DisableParallelDownload: disableParallel,
 				})
 				if err != nil {
 					return err
@@ -182,8 +184,15 @@ func downloadCmdWithAppStore(appStore func() appstore.AppStore) *cobra.Command {
 	cmd.Flags().StringVar(&externalVersionID, "external-version-id", "", "External version identifier of the target app (defaults to latest version when not specified)")
 	cmd.Flags().StringVar(&platformValue, "platform", "", "Platform to download for: iphone (iOS), ipad (iPadOS), appletv (tvOS), watchos, visionos, or macos")
 	cmd.Flags().BoolVar(&acquireLicense, "purchase", false, "Obtain a license for the app if needed")
+	cmd.Flags().BoolVar(&disableParallel, "no-parallel", false, "Disable parallel range downloads for large packages")
 
 	return cmd
+}
+
+func isJSONOutput(cmd *cobra.Command) bool {
+	flag := cmd.Flag("format")
+
+	return flag != nil && flag.Value.String() == "json"
 }
 
 type sinfReplicator interface {

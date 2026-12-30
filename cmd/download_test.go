@@ -80,6 +80,35 @@ var _ = Describe("Download command", func() {
 		Expect(cmd.Flag("platform").Usage).To(ContainSubstring("macos"))
 	})
 
+	It("passes DisableParallelDownload when --no-parallel is set", func() {
+		store := &fakeDownloadAppStore{account: appstore.Account{StoreFront: "143441"}}
+		previousDependencies := dependencies
+		DeferCleanup(func() { dependencies = previousDependencies })
+		dependencies.Logger = log.NewLogger(log.Args{})
+
+		cmd := downloadCmdWithAppStore(func() appstore.AppStore { return store })
+		cmd.SetArgs([]string{"-i", "42", "--no-parallel"})
+		cmd.SetContext(context.WithValue(context.Background(), interactiveKey, false))
+		Expect(cmd.Execute()).To(Succeed())
+		Expect(store.downloadInputs).To(HaveLen(1))
+		Expect(store.downloadInputs[0].DisableParallelDownload).To(BeTrue())
+	})
+
+	It("omits the stdout progress bar when --format json is set", func() {
+		store := &fakeDownloadAppStore{account: appstore.Account{StoreFront: "143441"}}
+		previousDependencies := dependencies
+		DeferCleanup(func() { dependencies = previousDependencies })
+		dependencies.Logger = log.NewLogger(log.Args{})
+
+		cmd := downloadCmdWithAppStore(func() appstore.AppStore { return store })
+		cmd.Flags().String("format", "json", "")
+		cmd.SetArgs([]string{"-i", "42", "--format", "json"})
+		cmd.SetContext(context.WithValue(context.Background(), interactiveKey, true))
+		Expect(cmd.Execute()).To(Succeed())
+		Expect(store.downloadInputs).To(HaveLen(1))
+		Expect(store.downloadInputs[0].Progress).To(BeNil())
+	})
+
 	It("skips sinf replication when already applied during download", func() {
 		replicator := &fakeSinfReplicator{}
 		err := replicateDownloadSinf(replicator, appstore.PlatformIPhone, appstore.DownloadOutput{

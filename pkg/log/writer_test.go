@@ -1,6 +1,8 @@
 package log
 
 import (
+	"os"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/rs/zerolog"
@@ -28,6 +30,23 @@ var _ = Describe("Writer", func() {
 	It("returns valid writer", func() {
 		out := NewWriter()
 		Expect(out).ToNot(BeNil())
+	})
+
+	It("disables ANSI color for non-terminal files, NO_COLOR, and TERM=dumb", func() {
+		reader, writer, err := os.Pipe()
+		Expect(err).ToNot(HaveOccurred())
+		DeferCleanup(reader.Close)
+		DeferCleanup(writer.Close)
+
+		Expect(shouldDisableColor(writer)).To(BeTrue())
+		Expect(shouldDisableColor(nil)).To(BeTrue())
+
+		GinkgoT().Setenv("NO_COLOR", "1")
+		Expect(shouldDisableColor(writer)).To(BeTrue())
+
+		GinkgoT().Setenv("NO_COLOR", "")
+		GinkgoT().Setenv("TERM", "dumb")
+		Expect(shouldDisableColor(writer)).To(BeTrue())
 	})
 
 	When("writing logs", func() {

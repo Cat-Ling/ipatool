@@ -6,6 +6,7 @@ import (
 	"os"
 
 	"github.com/rs/zerolog"
+	"golang.org/x/term"
 )
 
 //go:generate go run go.uber.org/mock/mockgen -source=writer.go -destination=writer_mock.go -package log
@@ -21,9 +22,17 @@ type writer struct {
 
 func NewWriter() Writer {
 	return &writer{
-		stdOutWriter: zerolog.ConsoleWriter{Out: os.Stdout},
-		stdErrWriter: zerolog.ConsoleWriter{Out: os.Stderr},
+		stdOutWriter: zerolog.ConsoleWriter{Out: os.Stdout, NoColor: shouldDisableColor(os.Stdout)},
+		stdErrWriter: zerolog.ConsoleWriter{Out: os.Stderr, NoColor: shouldDisableColor(os.Stderr)},
 	}
+}
+
+func shouldDisableColor(file *os.File) bool {
+	if os.Getenv("NO_COLOR") != "" || os.Getenv("TERM") == "dumb" || file == nil {
+		return true
+	}
+
+	return !term.IsTerminal(int(file.Fd()))
 }
 
 func (l *writer) Write(p []byte) (int, error) {

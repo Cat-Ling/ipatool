@@ -288,9 +288,10 @@ func testflightLinkCmd(opts *testFlightOptions) *cobra.Command {
 //nolint:wrapcheck
 func testflightDownloadCmd(opts *testFlightOptions) *cobra.Command {
 	var (
-		appID      int64
-		version    string
-		outputPath string
+		appID           int64
+		version         string
+		outputPath      string
+		disableParallel bool
 	)
 
 	cmd := &cobra.Command{
@@ -307,7 +308,7 @@ func testflightDownloadCmd(opts *testFlightOptions) *cobra.Command {
 
 			out, err := withTestFlightAccount(cmd.Context(), dependencies.AppStore, opts, func(acc appstore.Account) (appstore.TestFlightDownloadOutput, error) {
 				var progress *progressbar.ProgressBar
-				if interactive {
+				if interactive && !isJSONOutput(cmd) {
 					progress = progressbar.NewOptions64(1,
 						progressbar.OptionSetDescription("downloading"),
 						progressbar.OptionSetWriter(os.Stdout),
@@ -325,13 +326,14 @@ func testflightDownloadCmd(opts *testFlightOptions) *cobra.Command {
 				}
 
 				return dependencies.AppStore.TestFlightDownload(appstore.TestFlightDownloadInput{
-					Context:    cmd.Context(),
-					Account:    acc,
-					AppID:      id,
-					Version:    version,
-					DeviceID:   opts.udid,
-					OutputPath: outputPath,
-					Progress:   progress,
+					Context:                 cmd.Context(),
+					Account:                 acc,
+					AppID:                   id,
+					Version:                 version,
+					DeviceID:                opts.udid,
+					OutputPath:              outputPath,
+					Progress:                progress,
+					DisableParallelDownload: disableParallel,
 				})
 			})
 			if err != nil {
@@ -355,6 +357,7 @@ func testflightDownloadCmd(opts *testFlightOptions) *cobra.Command {
 	cmd.Flags().Int64VarP(&appID, "app-id", "i", 0, "ID of the target TestFlight app")
 	cmd.Flags().StringVar(&version, "version", "", "TestFlight train version to download (defaults to latest)")
 	cmd.Flags().StringVarP(&outputPath, "output", "o", "", "destination file or directory for the downloaded IPA")
+	cmd.Flags().BoolVar(&disableParallel, "no-parallel", false, "Disable parallel range downloads for large packages")
 
 	return cmd
 }

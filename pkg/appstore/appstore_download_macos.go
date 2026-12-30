@@ -32,6 +32,7 @@ func (t *appstore) downloadMacPackage(
 	destination string,
 	hardwareID []byte,
 	progress *progressbar.ProgressBar,
+	allowParallel bool,
 ) (_ DownloadOutput, err error) {
 	dpInfo, err := macDPInfo(item.Sinfs)
 	if err != nil {
@@ -84,7 +85,7 @@ func (t *appstore) downloadMacPackage(
 			}{decrypter: d, err: initErr}
 		}()
 
-		if err := t.downloadFile(ctx, item.URL, encryptedPath, progress); err != nil {
+		if err := t.downloadFileWithOptions(ctx, item.URL, encryptedPath, progress, allowParallel); err != nil {
 			cancelDec()
 
 			res := <-decCh
@@ -101,7 +102,7 @@ func (t *appstore) downloadMacPackage(
 
 		decrypter, decErr = res.decrypter, res.err
 	} else {
-		if err := t.downloadFile(ctx, item.URL, encryptedPath, progress); err != nil {
+		if err := t.downloadFileWithOptions(ctx, item.URL, encryptedPath, progress, allowParallel); err != nil {
 			return DownloadOutput{}, fmt.Errorf("failed to download file: %w", err)
 		}
 
