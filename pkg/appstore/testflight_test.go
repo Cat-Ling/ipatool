@@ -462,6 +462,8 @@ func TestTestFlightCatalogAndLinkEndpoints(t *testing.T) {
 		}
 
 		switch r.Method + " " + r.URL.Path {
+		case "GET /v3/accounts/acct-1/apps":
+			w.WriteHeader(gohttp.StatusNotFound)
 		case "GET /v4/accounts/acct-1/apps":
 			_, _ = w.Write([]byte(`{"data":{"apps":[{"appId":2,"name":"B","developerName":"DevB"},{"appId":1,"name":"A","developerName":"DevA"}]}}`))
 		case "GET /v2/accounts/acct-1/apps/1/platforms/ios/trains":
@@ -640,5 +642,66 @@ func TestCompleteTestFlightDownloadWithLZFSEPackage(t *testing.T) {
 
 	if !hasSinf || !hasMeta {
 		t.Fatalf("missing expected entries: hasSinf=%v hasMeta=%v", hasSinf, hasMeta)
+	}
+}
+
+func TestParseTestFlightBulkDetailsAndFallback(t *testing.T) {
+	v3JSON := []byte(`{
+		"data": [{
+			"appAdamId": 6748359707,
+			"name": "Beta App",
+			"providerName": "Acme Dev",
+			"shareUrl": "https://testflight.apple.com/join/ABCD1234",
+			"platforms": [{
+				"name": "ios",
+				"build": {
+					"id": 9988,
+					"bundleId": "com.example.beta",
+					"cfBundleShortVersion": "2.4.0",
+					"cfBundleVersion": "42",
+					"releaseDate": "2026-12-01T10:00:00Z",
+					"expiration": "2027-03-01T10:00:00Z",
+					"fileSize": 12345678,
+					"description": "Beta description",
+					"compatibilityMessage": "Requires iOS 16.0 or later",
+					"supportEmail": "beta@example.com",
+					"privacyPolicyUrl": "https://example.com/privacy",
+					"framework": {
+						"testNotes": {"en-US": "Test the new search tab"}
+					},
+					"deviceFamilyInfo": [{"name": "iPhone"}, {"name": "iPad"}],
+					"iconSet": [{
+						"iconType": "largeApp",
+						"iconAsset": {
+							"URLTemplate": "https://is1-ssl.mzstatic.com/image/thumb/Purple/{w}x{h}{c}.{f}"
+						}
+					}]
+				}
+			}]
+		}]
+	}`)
+
+	apps := parseTestFlightAppsPayload(v3JSON)
+	if len(apps) != 1 {
+		t.Fatalf("expected 1 app, got %d", len(apps))
+	}
+	a := apps[0]
+	if a.ID != 6748359707 || a.BundleID != "com.example.beta" || a.Version != "2.4.0" || a.BuildVersion != "42" || a.BuildID != 9988 {
+		t.Fatalf("unexpected parsed app identity: %+v", a)
+	}
+	if a.IconURL != "https://is1-ssl.mzstatic.com/image/thumb/Purple/512x512bb.png" {
+		t.Fatalf("unexpected resolved icon URL: %q", a.IconURL)
+	}
+	if a.WhatsNew != "Test the new search tab" || a.Description != "Beta description" || a.FileSizeBytes != 12345678 {
+		t.Fatalf("unexpected metadata fields: %+v", a)
+	}
+	if len(a.SupportedDevices) != 2 || len(a.Platforms) != 1 || a.Platforms[0] != "ios" {
+		t.Fatalf("unexpected devices/platforms: %+v / %+v", a.SupportedDevices, a.Platforms)
+	}
+
+	v4JSON := []byte(`{"data":{"apps":[{"appId":12345,"name":"Minimal","developerName":"Dev"}]}}`)
+	fallback := parseTestFlightAppsPayload(v4JSON)
+	if len(fallback) != 1 || fallback[0].ID != 12345 || fallback[0].Name != "Minimal" || fallback[0].DeveloperName != "Dev" {
+		t.Fatalf("unexpected v4 fallback parse: %+v", fallback)
 	}
 }

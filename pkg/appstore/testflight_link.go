@@ -31,15 +31,25 @@ type TestFlightPublicLink struct {
 type TestFlightPublicLinkApp struct {
 	ID           int64                          `json:"appAdamId"`
 	Name         string                         `json:"name"`
+	BundleID     string                         `json:"bundleId,omitempty"`
 	Platforms    []TestFlightPublicLinkPlatform `json:"platforms"`
 	ProviderName string                         `json:"providerName"`
+	ShareURL     string                         `json:"shareUrl,omitempty"`
 }
 
 type TestFlightPublicLinkPlatform struct {
+	Name  string                    `json:"name,omitempty"`
 	Build TestFlightPublicLinkBuild `json:"build"`
 }
 
 type TestFlightPublicLinkBuild struct {
+	BundleID             string `json:"bundleId,omitempty"`
+	Version              string `json:"cfBundleShortVersion,omitempty"`
+	BuildVersion         string `json:"cfBundleVersion,omitempty"`
+	Description          string `json:"description,omitempty"`
+	WhatsNew             string `json:"whatsNew,omitempty"`
+	Expiration           string `json:"expiration,omitempty"`
+	FileSizeBytes        int64  `json:"fileSize,omitempty"`
 	CompatibilityMessage string `json:"compatibilityMessage"`
 	Compatible           bool   `json:"compatible"`
 	ProviderName         string `json:"providerName"`

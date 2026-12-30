@@ -267,6 +267,37 @@ func testflightLinkCmd(opts *testFlightOptions) *cobra.Command {
 				Bool("accepted", accepted).
 				Bool("success", true)
 
+			if out.Link.App.BundleID != "" {
+				event.Str("bundleId", out.Link.App.BundleID)
+			}
+			if out.Link.App.ShareURL != "" {
+				event.Str("shareUrl", out.Link.App.ShareURL)
+			}
+			if len(out.Link.App.Platforms) > 0 {
+				b := out.Link.App.Platforms[0].Build
+				if out.Link.App.BundleID == "" && b.BundleID != "" {
+					event.Str("bundleId", b.BundleID)
+				}
+				if b.Version != "" {
+					event.Str("version", b.Version)
+				}
+				if b.BuildVersion != "" {
+					event.Str("buildVersion", b.BuildVersion)
+				}
+				if b.Description != "" {
+					event.Str("description", b.Description)
+				}
+				if b.WhatsNew != "" {
+					event.Str("whatsNew", b.WhatsNew)
+				}
+				if b.Expiration != "" {
+					event.Str("expiration", b.Expiration)
+				}
+				if b.FileSizeBytes > 0 {
+					event.Int64("fileSizeBytes", b.FileSizeBytes)
+				}
+			}
+
 			if warning := out.Link.CompatibilityWarning(); warning != "" {
 				event.Str("compatibilityWarning", warning)
 			}
